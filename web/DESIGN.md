@@ -1,18 +1,6 @@
-# WarmRoute Design System
+# WarmRoute Design System (Civic Daylight + Night Ops)
 
 ## Direction
-- **Style:** Night-operations dispatch console (calm, high-contrast, architectural hairline layout, tabular telemetry).
-- **Dials:** Variance `6/10` · Motion `3/10` · Density `7/10`
-
-## Tokens
-- **Canvas:** `#0B1220`
-- **Rail / Surface:** `#0F1829`
-- **Control Surface:** `#162238`
-- **Hairline Border:** `rgba(148, 163, 184, 0.16)`
-- **Ink Primary / Muted:** `#F1F5F9` / `#94A3B8`
-- **Signals:** Ice `#7DD3FC` (routes/primary), Emerald `#34D399` (low/safe/beds), Amber `#F59E0B` (urgent/delayed), Crimson `#F43F5E` (critical/medical/unserved)
-
-## Typography
-- **Display:** `Space Grotesk`
-- **Body:** `Plus Jakarta Sans`
-- **Telemetry:** `JetBrains Mono` (`font-variant-numeric: tabular-nums`)
+- **Default Theme (Civic Daylight):** Crisp humanitarian dispatch console — warm alabaster `#F4F7FB` canvas, `#FFFFFF` frosted map HUD cards, `#0F172A` slate-900 ink, `#0284C7` sky-cobalt routes, `#D97706` amber urgent, `#E11D48` crimson critical, `#059669` emerald safe/shelters.
+- **Alternate Theme (Night Ops):** Toggleable clean slate-navy (`#0B1220` / `#0F172A`) paired with `Esri World Dark Gray Base + Reference` tiles (no muddy inverted OSM tiles).
+- **Typography:** `Space Grotesk` (display) · `Plus Jakarta Sans` (body) · `JetBrains Mono` (`tabular-nums` telemetry).

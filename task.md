@@ -1,50 +1,20 @@
-# WarmRoute Task Checklist
+# WarmRoute Task Checklist (Phase 2 Upgrade)
 
-## M0: Setup
-- [x] Initialize git repository in `/home/shanmukha/Night-patrol` with remote `origin` -> `https://github.com/shanmukha-3283/WarmRoute.git`
-- [x] Move `SPEC.md` and `Night Patrol Winter Hacks Build Report.md` into `docs/`
-- [x] Create `requirements.md`, `task.md`, `OPEN_QUESTIONS.md`, `.gitignore`, `.env.example`
-- [x] Install external skills (`frontend-design`, `web-design-guidelines`, `vercel-react-best-practices`, `aws-sdk-python-usage`) into `.agents/skills/` after checking `--list`
-- [x] Create custom project skills `.agents/skills/warmroute-domain/SKILL.md` and `.agents/skills/ortools-pdp-recipe/SKILL.md`
-- [x] Verify Bedrock Converse access in `us-east-1` (checked: blocked on Free Plan `Operation not allowed`; fallback active until paid/authorized) and deploy M0/M1 SAM stack
-- [x] Initial commit to `main`
+## Phase 1: Real Road Matrix, Benchmark & AWS Event Architecture
+- [x] Precompute Delhi road travel-time matrix (`data/travel_matrix.json`) using OSRM/OSM (`osrm_osm_delhi_road`) + wire `solver/travel.py` matrix lookup with straight-line fallback (`osmnx` Overpass timed out >90s, replaced with OSRM Table API)
+- [x] Refine `sim/night.py` rolling simulation (`step_minutes=15`) and regenerate `sim/results.md`
+- [x] Add smart Hinglish/English fallback field hints in `api/parse.py` (while keeping `status: "fallback"` when Bedrock is unauthorized)
+- [x] Wire `WarmRouteSolverDLQ` (SQS), `WarmRouteEventBus` (EventBridge), `WarmRouteAlertTopic` (SNS), CloudWatch metrics, and `BriefingFunction` (`GET /briefing` + EventBridge trigger) in `infra/template.yaml`
+- [x] Deploy updated SAM stack, upload `data/travel_matrix.json` to S3, and test live EventBridge + Briefing + `< 5s` solver loop
 
-## M1: Foundation & Static Data
-- [x] Scaffold `data/`, `api/`, `solver/`, `sim/`, `web/`, `infra/`, `eval/`
-- [x] Author Delhi synthetic `data/config.json`, `hotspots.json` (~40 hotspots with Hindi/Hinglish aliases), `shelters.json` (4 shelters), `vehicles.json` (4 vans)
-- [x] Write `infra/template.yaml` (DynamoDB `warmroute` with Streams + TTL, S3 data bucket, HTTP API, Lambdas, least-privilege IAM)
-- [x] Implement `api/` handlers for `GET /state`, `POST /pins`, `PATCH /pins/{id}`, `POST /vehicles/{id}/status`, `POST /sim/*`
-- [x] Deploy dev stack and verify `POST /pins` -> DynamoDB -> `GET /state`
+## Phase 2: UI & Theme Redesign + New Features
+- [x] Redesign UI with Civic Daylight + Night Ops toggle using Esri Gray Base + Reference tiles (`web/DESIGN.md`, `web/src/`)
+- [x] Upgrade Command view: floating HUD, 3-tab dispatch sheet (`Plan` / `Fleet & Beds` / `Pins` with `map.flyTo`), live Delhi min-temp advisory (Open-Meteo)
+- [x] Upgrade Report view: GPS `"Use My Location"` + category filter & search + smart fallback pre-fill
+- [x] Upgrade Driver view: Crew Brief card from `GET /briefing` + capacity bar
+- [x] Add `Briefing & AWS` view (`?tab=briefing`) showing End-of-Night Coordinator Summary, live AWS service telemetry, and architecture diagram
 
-## M2: Baseline
-- [x] Implement travel-time utility (straight-line × 1.3 at 25 km/h) and `solver/greedy.py`
-- [x] Verify greedy dispatcher returns valid routes on synthetic night
-
-## M3: Solver
-- [x] Implement Stage 1 shelter assignment + Stage 2 OR-Tools PDP routing + warm-start in `solver/`
-- [x] Pass all 8 solver acceptance tests (`solver/tests/`) including 40-pin 5-vehicle <= 3s
-
-## M4: Live Loop
-- [x] Package `solver` as Python 3.12 container image Lambda (`solver/Dockerfile`)
-- [x] Wire DynamoDB Stream (`PIN#`, `VEH#`, `SHELTER#`, 2s batching) + conditional `META.lastPlanVersion` write
-- [x] Verify end-to-end re-plan in < 5s via `GET /state` (verified warm single-pin re-plan: **3.48s**)
-
-## M5: Frontend UI
-- [x] Build Command view (dark `#0B1220` Leaflet map, pulsing urgency pins, route flash, shelter rings, solver panel, Surge/Replay/Reset)
-- [x] Build Report view (manual form fallback + mobile layout, >= 44px targets) and Driver view (vehicle selector + next-stop list)
-- [x] Add safety footer ("Decision support only. For emergencies call 112.") on every view
-
-## M6: Say-it Reporting
-- [x] Implement `POST /reports/parse` (direct Bedrock Converse forced `record_report` tool call, 6 few-shots, Pydantic validation, confidence < 0.6 rule, 8s timeout fallback)
-- [x] Add Parse card UI (tappable candidate chips, medical/child red flag, one-tap Confirm)
-- [x] Create `eval/messages.jsonl` (30 messages) and `api/eval_parse.py`, run unit tests with mocked Bedrock
-- [ ] Run live `api/eval_parse.py` once Bedrock model access is authorized on the AWS account
-
-## M7: Proof & Explanations
-- [x] Implement `solver/explain.py` template-based route-change explanations + unit tests
-- [x] Implement `sim/` night simulator & `sim/benchmark.py` (50 nights greedy vs solver -> `sim/results.md`)
-
-## M8: Ship
-- [x] Add optional `api/briefing.py` (direct Bedrock with templated fallback) + unit test
-- [x] Run accessibility & `web-design-guidelines` audit
-- [x] Deploy public production stack, finalize `README.md` with measured benchmark table, push to GitHub
+## Phase 3: Audit, Diagram, Verification & Ship
+- [x] Inspect headless Chrome screenshots across `1280px`, `768px`, and `360px` (Light & Night themes + all tabs) and fix any issues
+- [x] Create `docs/architecture.svg` and update `README.md` with upgraded architecture, benchmark, and live links
+- [x] Run `.venv/bin/pytest -v`, `npm --prefix web run build`, live AWS smoke tests, and push to `WarmRoute.git`

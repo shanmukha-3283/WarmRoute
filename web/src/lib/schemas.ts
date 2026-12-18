@@ -161,3 +161,31 @@ export const ParseCardSchema = z.object({
   planVersion: z.number().int().min(0),
 });
 export type ParseCard = z.infer<typeof ParseCardSchema>;
+
+export const DriverBriefSchema = z.object({
+  vehicleId: z.string(),
+  text: z.string(),
+});
+export type DriverBrief = z.infer<typeof DriverBriefSchema>;
+
+export const BriefingResponseSchema = z.object({
+  briefs: z.array(DriverBriefSchema).default([]),
+  nightReport: z.object({
+    summary: z.string(),
+  }),
+  planVersion: z.number().int().min(0),
+  updatedAt: z.string().optional(),
+  awsTelemetry: z
+    .object({
+      tableName: z.string(),
+      dataBucket: z.string(),
+      travelMatrixSource: z.string(),
+      eventBus: z.string(),
+      alertTopicConfigured: z.boolean(),
+      solverDlq: z.string(),
+      cloudWatchNamespace: z.string(),
+      bedrockModelId: z.string(),
+    })
+    .optional(),
+});
+export type BriefingResponse = z.infer<typeof BriefingResponseSchema>;

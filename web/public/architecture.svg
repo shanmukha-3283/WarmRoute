@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" width="1120" height="560" role="img" aria-label="WarmRoute AWS Serverless and Event-Driven Architecture">
+  <defs>
+    <style>
+      .bg { fill: #F8FAFC; }
+      .panel { fill: #FFFFFF; stroke: #CBD5E1; stroke-width: 1.5; rx: 12; }
+      .panel-accent { fill: #F0F9FF; stroke: #0284C7; stroke-width: 1.75; rx: 12; }
+      .panel-ddb { fill: #ECFDF5; stroke: #059669; stroke-width: 1.75; rx: 12; }
+      .panel-ai { fill: #FFFBEB; stroke: #D97706; stroke-width: 1.75; rx: 12; }
+      .panel-msg { fill: #FFF1F2; stroke: #E11D48; stroke-width: 1.5; rx: 12; }
+      .title { font: 700 20px 'Space Grotesk', system-ui, sans-serif; fill: #0F172A; }
+      .sub { font: 500 12px 'Plus Jakarta Sans', system-ui, sans-serif; fill: #475569; }
+      .lbl { font: 700 13px 'Space Grotesk', system-ui, sans-serif; fill: #0F172A; }
+      .meta { font: 500 11px 'JetBrains Mono', monospace; fill: #334155; }
+      .arrow { stroke: #475569; stroke-width: 2; fill: none; marker-end: url(#ah); }
+      .arrow-blue { stroke: #0284C7; stroke-width: 2.2; fill: none; marker-end: url(#ah-blue); }
+      .arrow-dash { stroke: #64748B; stroke-width: 1.75; stroke-dasharray: 5 4; fill: none; marker-end: url(#ah); }
+    </style>
+    <marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,1 L7,4 L0,7 Z" fill="#475569"/>
+    </marker>
+    <marker id="ah-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,1 L7,4 L0,7 Z" fill="#0284C7"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="1120" height="560"/>
+
+  <!-- Header -->
+  <text x="36" y="42" class="title">WarmRoute — AWS Event-Driven Architecture (us-east-1)</text>
+  <text x="36" y="64" class="sub">Decision support only · Synthetic Delhi data · Zero-server pay-per-request stack</text>
+
+  <!-- Web S3 -->
+  <rect x="36" y="120" width="185" height="96" class="panel-accent"/>
+  <text x="52" y="150" class="lbl">Amazon S3 Static Web</text>
+  <text x="52" y="170" class="meta">React + Vite + Leaflet</text>
+  <text x="52" y="188" class="sub">Command · Report · Driver</text>
+  <text x="52" y="204" class="meta">2s ?since= polling</text>
+
+  <!-- API Gateway -->
+  <rect x="276" y="120" width="185" height="96" class="panel"/>
+  <text x="292" y="150" class="lbl">API Gateway HTTP API</text>
+  <text x="292" y="170" class="meta">GET /state · /briefing</text>
+  <text x="292" y="188" class="meta">POST /pins · /reports/parse</text>
+  <text x="292" y="204" class="meta">PATCH /pins · /sim/*</text>
+
+  <!-- API Lambdas -->
+  <rect x="520" y="96" width="210" height="142" class="panel"/>
+  <text x="536" y="124" class="lbl">AWS Lambda (Python 3.12)</text>
+  <text x="536" y="146" class="meta">StateFunction</text>
+  <text x="536" y="164" class="meta">PinsFunction (Pydantic + ULID)</text>
+  <text x="536" y="182" class="meta">VehiclesFunction · SimFunction</text>
+  <text x="536" y="200" class="meta">ParseFunction (Bedrock + hints)</text>
+  <text x="536" y="218" class="meta">BriefingFunction (HTTP + EB)</text>
+
+  <!-- Amazon Bedrock -->
+  <rect x="810" y="96" width="270" height="84" class="panel-ai"/>
+  <text x="826" y="124" class="lbl">Amazon Bedrock Converse</text>
+  <text x="826" y="144" class="meta">Forced tool call: record_report</text>
+  <text x="826" y="162" class="sub">Hinglish/Hindi extraction + fallback</text>
+
+  <!-- S3 Data Bucket -->
+  <rect x="810" y="198" width="270" height="84" class="panel"/>
+  <text x="826" y="226" class="lbl">Amazon S3 Data Bucket</text>
+  <text x="826" y="246" class="meta">hotspots.json · shelters.json</text>
+  <text x="826" y="264" class="meta">travel_matrix.json (OSM Delhi)</text>
+
+  <!-- DynamoDB -->
+  <rect x="36" y="290" width="320" height="120" class="panel-ddb"/>
+  <text x="54" y="320" class="lbl">Amazon DynamoDB (warmroute)</text>
+  <text x="54" y="342" class="meta">Single-table pk=CITY#delhi · 24h TTL</text>
+  <text x="54" y="360" class="meta">PIN# · VEH# · SHELTER# · PLAN · META</text>
+  <text x="54" y="378" class="meta">Streams (NEW_AND_OLD_IMAGES)</text>
+  <text x="54" y="396" class="sub">Conditional versioned PLAN writes</text>
+
+  <!-- Solver Container Lambda -->
+  <rect x="430" y="290" width="300" height="120" class="panel-accent"/>
+  <text x="448" y="320" class="lbl">SolverFunction (ECR Container)</text>
+  <text x="448" y="342" class="meta">Python 3.12 · OR-Tools 9.15 PDP</text>
+  <text x="448" y="360" class="meta">Stage 1 CP-SAT · Stage 2 PDP + warm start</text>
+  <text x="448" y="378" class="meta">Template explanations + greedy fallback</text>
+  <text x="448" y="396" class="sub">1s stream batching · ~3.5s live re-plan</text>
+
+  <!-- SQS DLQ -->
+  <rect x="36" y="446" width="230" height="80" class="panel-msg"/>
+  <text x="52" y="474" class="lbl">Amazon SQS DLQ</text>
+  <text x="52" y="494" class="meta">warmroute-solver-dlq</text>
+  <text x="52" y="512" class="sub">Failed stream batch capture</text>
+
+  <!-- EventBridge -->
+  <rect x="304" y="446" width="245" height="80" class="panel-ai"/>
+  <text x="320" y="474" class="lbl">Amazon EventBridge</text>
+  <text x="320" y="494" class="meta">warmroute-dispatch-bus</text>
+  <text x="320" y="512" class="sub">WarmRoutePlanUpdated -> Briefing</text>
+
+  <!-- SNS -->
+  <rect x="586" y="446" width="230" height="80" class="panel-msg"/>
+  <text x="602" y="474" class="lbl">Amazon SNS Topic</text>
+  <text x="602" y="494" class="meta">warmroute-critical-alerts</text>
+  <text x="602" y="512" class="sub">Urgency-3 &amp; unserved alerts</text>
+
+  <!-- CloudWatch -->
+  <rect x="852" y="446" width="228" height="80" class="panel"/>
+  <text x="868" y="474" class="lbl">Amazon CloudWatch</text>
+  <text x="868" y="494" class="meta">WarmRoute/Dispatch</text>
+  <text x="868" y="512" class="sub">SolveMs · Churn · Unserved</text>
+
+  <!-- Arrows -->
+  <path d="M221 168 L274 168" class="arrow-blue"/>
+  <path d="M461 168 L518 168" class="arrow-blue"/>
+  <path d="M730 138 L808 138" class="arrow-dash"/>
+  <path d="M730 222 L808 222" class="arrow"/>
+  <path d="M560 238 L358 310" class="arrow"/>
+  <path d="M356 350 L428 350" class="arrow-blue"/>
+  <path d="M430 375 L358 375" class="arrow-blue"/>
+  <path d="M810 250 L732 325" class="arrow"/>
+  <path d="M392 350 L392 418 L150 418 L150 444" class="arrow-dash"/>
+  <path d="M510 410 L426 444" class="arrow"/>
+  <path d="M620 410 L690 444" class="arrow"/>
+  <path d="M710 410 L960 444" class="arrow"/>
+</svg>

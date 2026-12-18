@@ -1,7 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Map as MapIcon, MessageSquarePlus, RefreshCw, Truck } from "lucide-react";
+import {
+  FileText,
+  Map as MapIcon,
+  MessageSquarePlus,
+  Moon,
+  RefreshCw,
+  Sun,
+  ThermometerSnowflake,
+  Truck,
+} from "lucide-react";
 import { z } from "zod";
 import hotspotsRaw from "./data/hotspots.json";
+import { BriefingAwsView } from "./components/BriefingAwsView";
 import { CommandPanel } from "./components/CommandPanel";
 import { DriverView } from "./components/DriverView";
 import { MapView } from "./components/MapView";
@@ -11,10 +21,13 @@ import {
   triggerReplay,
   triggerReset,
   triggerSurge,
+  updatePinStatus,
 } from "./lib/api";
 import { FullState, Hotspot, HotspotSchema } from "./lib/schemas";
+import { DelhiWeather, fetchDelhiForecast } from "./lib/weather";
 
-type TabId = "command" | "report" | "driver";
+type TabId = "command" | "report" | "driver" | "briefing";
+type ThemeMode = "light" | "dark";
 
 const HOTSPOTS: Hotspot[] = z.array(HotspotSchema).parse(hotspotsRaw);
 
@@ -42,12 +55,45 @@ const EMPTY_STATE: FullState = {
 function getInitialTab(): TabId {
   if (typeof window === "undefined") return "command";
   const t = new URLSearchParams(window.location.search).get("tab");
-  if (t === "report" || t === "driver" || t === "command") return t;
+  if (t === "report" || t === "driver" || t === "briefing" || t === "command") {
+    return t;
+  }
   return "command";
+}
+
+function getInitialTheme(): ThemeMode {
+  if (typeof window === "undefined") return "light";
+  const saved = window.localStorage.getItem("warmroute_theme");
+  return saved === "dark" ? "dark" : "light";
 }
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>(getInitialTab);
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [state, setState] = useState<FullState>(EMPTY_STATE);
+  const [weather, setWeather] = useState<DelhiWeather | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [changedVehicles, setChangedVehicles] = useState<Set<string>>(new Set());
+  const [focusTarget, setFocusTarget] = useState<{
+    lat: number;
+    lng: number;
+    seq: number;
+  } | null>(null);
+
+  const versionRef = useRef<number | null>(null);
+  const prevRoutesSigRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    window.localStorage.setItem("warmroute_theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    void fetchDelhiForecast().then((w) => {
+      if (w) setWeather(w);
+    });
+  }, []);
 
   const selectTab = useCallback((next: TabId) => {
     setTab(next);
@@ -57,13 +103,6 @@ export const App: React.FC = () => {
       window.history.replaceState(null, "", url.toString());
     }
   }, []);
-  const [state, setState] = useState<FullState>(EMPTY_STATE);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [changedVehicles, setChangedVehicles] = useState<Set<string>>(new Set());
-
-  const versionRef = useRef<number | null>(null);
-  const prevRoutesSigRef = useRef<Record<string, string>>({});
 
   const hotspotsById = useMemo(() => {
     const m = new Map<string, Hotspot>();
@@ -112,7 +151,7 @@ export const App: React.FC = () => {
   }, [pollOnce]);
 
   const handleSimAction = async (
-    kind: "surge" | "replay" | "reset",
+    kind: "surge" | "replay" | "reset" | "cancel",
     fn: () => Promise<unknown>
   ) => {
     setBusyAction(kind);
@@ -121,69 +160,106 @@ export const App: React.FC = () => {
       await fn();
       await pollOnce(true);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Simulation request failed.");
+      setErrorMsg(err instanceof Error ? err.message : "Request failed.");
     } finally {
       setBusyAction(null);
     }
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B1220] text-[#F1F5F9]">
-      {/* Architectural Night-Ops Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-[#0B1220] px-4 py-2">
-        <div className="flex items-baseline gap-3">
-          <h1 className="font-display text-base font-bold tracking-tight text-slate-50">
-            WarmRoute
-          </h1>
-          <span className="flex items-center gap-1.5 text-xs text-slate-400">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#34D399]" />
-            Delhi Night Ops ·{" "}
-            <span className="font-mono-num text-sky-300">v{state.planVersion}</span>
+    <div className="flex min-h-screen flex-col bg-[var(--wr-bg)] text-[var(--wr-ink)]">
+      {/* Civic Operational Header */}
+      <header className="z-[500] flex flex-wrap items-center justify-between gap-3 border-b border-[var(--wr-border)] bg-[var(--wr-surface-solid)] px-4 py-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0284C7] font-display text-xs font-bold text-white">
+              WR
+            </span>
+            <h1 className="font-display text-base font-bold tracking-tight">
+              WarmRoute
+            </h1>
+          </div>
+
+          <span className="flex items-center gap-1.5 rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 py-0.5 text-xs text-[var(--wr-ink-muted)]">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#059669]" />
+            Delhi · <span className="font-mono-num font-semibold text-[var(--wr-ink)]">v{state.planVersion}</span>
           </span>
+
+          {weather && (
+            <span
+              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium sm:inline-flex ${
+                weather.isColdWave
+                  ? "border-amber-500/35 bg-amber-500/12 text-amber-700"
+                  : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)]"
+              }`}
+            >
+              <ThermometerSnowflake className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="font-mono-num font-semibold">{weather.minTempC}°C</span>
+              <span>· {weather.advisory}</span>
+            </span>
+          )}
         </div>
 
-        <nav
-          aria-label="Primary views"
-          className="inline-flex rounded-md border border-white/10 bg-[#0F1829] p-0.5"
-        >
-          {(
-            [
-              { id: "command", label: "Command", icon: MapIcon },
-              { id: "report", label: "Report", icon: MessageSquarePlus },
-              { id: "driver", label: "Driver", icon: Truck },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => selectTab(item.id)}
-                className={`flex min-h-[38px] items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-sky-300 ${
-                  active
-                    ? "bg-[#162238] text-sky-200"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="flex items-center gap-2">
+          <nav
+            aria-label="Primary views"
+            className="inline-flex rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] p-0.5"
+          >
+            {(
+              [
+                { id: "command", label: "Dispatch", icon: MapIcon },
+                { id: "report", label: "Report", icon: MessageSquarePlus },
+                { id: "driver", label: "Driver", icon: Truck },
+                { id: "briefing", label: "Briefing & AWS", icon: FileText },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  aria-label={item.label}
+                  onClick={() => selectTab(item.id)}
+                  className={`flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#0284C7] ${
+                    active
+                      ? "bg-[var(--wr-surface-solid)] text-[#0284C7] shadow-xs"
+                      : "text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            aria-label={`Switch to ${theme === "light" ? "night" : "daylight"} theme`}
+            onClick={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
+            className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink)] hover:border-[#0284C7]"
+          >
+            {theme === "light" ? (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </header>
 
       {errorMsg && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 border-b border-rose-400/30 bg-rose-500/15 px-4 py-2 text-xs text-rose-100"
+          className="flex items-center justify-between gap-3 border-b border-rose-500/30 bg-rose-500/12 px-4 py-2 text-xs text-rose-700"
         >
           <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => void pollOnce(true)}
-            className="flex min-h-[36px] items-center gap-1 rounded border border-rose-300/40 px-2.5 font-semibold hover:bg-rose-500/20"
+            className="flex min-h-[34px] items-center gap-1 rounded border border-rose-500/40 px-2.5 font-semibold"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Retry
@@ -191,23 +267,42 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <main className="flex-1">
+      <main className="relative flex-1">
         {tab === "command" && (
-          <div className="grid min-h-[540px] grid-cols-1 lg:h-[calc(100vh-88px)] lg:grid-cols-[1fr_360px]">
+          <div className="relative lg:h-[calc(100vh-88px)] lg:min-h-[560px]">
             <MapView
               state={state}
               hotspotsById={hotspotsById}
               changedVehicleIds={changedVehicles}
+              theme={theme}
+              focusTarget={focusTarget}
             />
-            <CommandPanel
-              state={state}
-              busyAction={busyAction}
-              onSurge={() => void handleSimAction("surge", () => triggerSurge(6))}
-              onReplay={() =>
-                void handleSimAction("replay", () => triggerReplay("delhi-coldwave-01"))
-              }
-              onReset={() => void handleSimAction("reset", () => triggerReset())}
-            />
+            <div className="lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-[450] lg:w-[390px]">
+              <CommandPanel
+                state={state}
+                hotspotsById={hotspotsById}
+                busyAction={busyAction}
+                onSurge={() => void handleSimAction("surge", () => triggerSurge(6))}
+                onReplay={() =>
+                  void handleSimAction("replay", () =>
+                    triggerReplay("delhi-coldwave-01")
+                  )
+                }
+                onReset={() => void handleSimAction("reset", () => triggerReset())}
+                onFocusPin={(lat, lng) =>
+                  setFocusTarget((prev) => ({
+                    lat,
+                    lng,
+                    seq: (prev?.seq ?? 0) + 1,
+                  }))
+                }
+                onCancelPin={(pinId) =>
+                  void handleSimAction("cancel", () =>
+                    updatePinStatus(pinId, "CANCELLED")
+                  )
+                }
+              />
+            </div>
           </div>
         )}
 
@@ -225,9 +320,11 @@ export const App: React.FC = () => {
             onActionComplete={() => void pollOnce(true)}
           />
         )}
+
+        {tab === "briefing" && <BriefingAwsView />}
       </main>
 
-      <footer className="border-t border-white/10 bg-[#0B1220] px-4 py-2 text-center text-[11px] text-slate-400">
+      <footer className="border-t border-[var(--wr-border)] bg-[var(--wr-surface-solid)] px-4 py-2 text-center text-[11px] text-[var(--wr-ink-muted)]">
         Decision support only. For emergencies call 112. Synthetic demonstration data only.
       </footer>
     </div>

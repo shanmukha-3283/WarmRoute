@@ -1,7 +1,7 @@
-import React, { useState } from "react";
-import { Check, Truck } from "lucide-react";
-import { updatePinStatus, updateVehicleStatus } from "../lib/api";
-import { FullState, Hotspot } from "../lib/schemas";
+import React, { useEffect, useState } from "react";
+import { Check, Radio, Truck } from "lucide-react";
+import { fetchBriefing, updatePinStatus, updateVehicleStatus } from "../lib/api";
+import { DriverBrief, FullState, Hotspot } from "../lib/schemas";
 
 interface DriverViewProps {
   state: FullState;
@@ -19,12 +19,25 @@ export const DriverView: React.FC<DriverViewProps> = ({
   );
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [briefs, setBriefs] = useState<DriverBrief[]>([]);
+
+  useEffect(() => {
+    void fetchBriefing()
+      .then((res) => setBriefs(res.briefs))
+      .catch(() => {});
+  }, [state.planVersion]);
 
   const vehicle =
     state.vehicles.find((v) => v.id === selectedVehicleId) ?? state.vehicles[0];
   const route = state.plan.routes.find((r) => r.vehicleId === vehicle?.id);
   const pinsById = new Map(state.pins.map((p) => [p.id, p]));
   const sheltersById = new Map(state.shelters.map((s) => [s.id, s]));
+  const crewBrief = briefs.find((b) => b.vehicleId === vehicle?.id);
+
+  const onboardPeople = (vehicle?.onboard ?? []).reduce(
+    (sum, pid) => sum + (pinsById.get(pid)?.headcount ?? 1),
+    0
+  );
 
   const handleStopAction = async (
     pinId: string,
@@ -58,51 +71,72 @@ export const DriverView: React.FC<DriverViewProps> = ({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-white/10 border-x border-b border-white/10 bg-[#0F1829]">
-      <section className="space-y-3 p-5 sm:p-6">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
+      <section className="space-y-4 rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-slate-100">
-            <Truck className="h-5 w-5 text-sky-300" aria-hidden="true" />
-            Driver Next-Stop List
+          <h2 className="flex items-center gap-2 font-display text-xl font-bold">
+            <Truck className="h-5 w-5 text-[#0284C7]" aria-hidden="true" />
+            Driver Next-Stop Card
           </h2>
-          <span className="font-mono-num text-xs text-sky-300">
+          <span className="font-mono-num text-xs font-semibold text-[#0284C7]">
             Plan v{state.planVersion}
           </span>
         </div>
 
-        <label htmlFor="driver-vehicle" className="block text-xs text-slate-400">
-          Active Van
-        </label>
-        <select
-          id="driver-vehicle"
-          value={vehicle?.id ?? ""}
-          onChange={(e) => setSelectedVehicleId(e.target.value)}
-          className="min-h-[44px] w-full rounded-md border border-white/15 bg-[#0B1220] px-3 text-sm text-slate-100"
-        >
-          {state.vehicles.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name} ({v.id}) — {v.status} · cap {v.capacity}
-            </option>
-          ))}
-        </select>
+        <div>
+          <label htmlFor="driver-vehicle" className="mb-1 block text-xs font-semibold text-[var(--wr-ink-muted)]">
+            Active Van
+          </label>
+          <select
+            id="driver-vehicle"
+            value={vehicle?.id ?? ""}
+            onChange={(e) => setSelectedVehicleId(e.target.value)}
+            className="min-h-[44px] w-full rounded-xl border border-[var(--wr-border)] bg-[var(--wr-bg)] px-3 text-sm"
+          >
+            {state.vehicles.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} ({v.id}) — {v.status} · cap {v.capacity}
+              </option>
+            ))}
+          </select>
+        </div>
 
         {vehicle && (
-          <div className="grid grid-cols-3 gap-2">
-            {(["IDLE", "EN_ROUTE", "OFFLINE"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                disabled={busyKey !== null}
-                onClick={() => handleVehicleStatus(st)}
-                className={`min-h-[44px] rounded-md border text-xs font-semibold ${
-                  vehicle.status === st
-                    ? "border-sky-300 bg-sky-300/20 text-sky-100"
-                    : "border-white/10 bg-[#0B1220] text-slate-300"
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+          <>
+            <div className="flex items-center justify-between rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 px-3.5 py-2.5 text-xs">
+              <span className="font-medium text-[var(--wr-ink-muted)]">Seat Load</span>
+              <span className="font-mono-num font-bold">
+                {onboardPeople} / {vehicle.capacity} seats occupied
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {(["IDLE", "EN_ROUTE", "OFFLINE"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleVehicleStatus(st)}
+                  className={`min-h-[44px] rounded-xl border text-xs font-bold ${
+                    vehicle.status === st
+                      ? "border-[#0284C7] bg-[#0284C7]/15 text-[#0284C7]"
+                      : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)]"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {crewBrief && (
+          <div className="rounded-xl border border-[#0284C7]/30 bg-[#0284C7]/8 p-3.5 text-xs">
+            <p className="mb-1 flex items-center gap-1.5 font-display font-bold text-[#0284C7]">
+              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+              Crew Radio Brief
+            </p>
+            <p className="leading-relaxed">{crewBrief.text}</p>
           </div>
         )}
       </section>
@@ -110,15 +144,15 @@ export const DriverView: React.FC<DriverViewProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="border-l-4 border-l-rose-400 bg-rose-500/10 p-4 text-sm text-rose-200"
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700"
         >
           {errorMsg}
         </div>
       )}
 
-      <section className="divide-y divide-white/10">
+      <section className="space-y-3">
         {!route || route.stops.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-400">
+          <div className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-8 text-center text-sm text-[var(--wr-ink-muted)]">
             No stops assigned to {vehicle?.name ?? "this van"} yet.
           </div>
         ) : (
@@ -140,26 +174,26 @@ export const DriverView: React.FC<DriverViewProps> = ({
             return (
               <div
                 key={`${stop.type}-${stop.pinId}-${idx}`}
-                className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 text-xs">
                     <span
-                      className={`font-mono-num font-semibold uppercase ${
-                        stop.type === "pickup" ? "text-amber-300" : "text-emerald-300"
+                      className={`font-mono-num rounded-md px-2 py-0.5 font-bold uppercase ${
+                        stop.type === "pickup"
+                          ? "bg-amber-500/15 text-amber-700"
+                          : "bg-emerald-500/15 text-emerald-700"
                       }`}
                     >
                       #{idx + 1} {stop.type}
                     </span>
-                    <span className="font-mono-num text-slate-400">
+                    <span className="font-mono-num text-[var(--wr-ink-muted)]">
                       ETA +{stop.etaMinutes}m · Load {stop.loadAfter}
                     </span>
                   </div>
-                  <p className="font-display text-base font-semibold text-slate-100">
-                    {locationName}
-                  </p>
+                  <p className="font-display text-base font-bold">{locationName}</p>
                   {pin && (
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-[var(--wr-ink-muted)]">
                       {pin.headcount} people · Urgency {pin.urgency}/3
                       {pin.needs.length > 0 ? ` · ${pin.needs.join(", ")}` : ""}
                     </p>
@@ -170,10 +204,10 @@ export const DriverView: React.FC<DriverViewProps> = ({
                   type="button"
                   disabled={busyKey !== null || alreadyDone}
                   onClick={() => handleStopAction(stop.pinId, actionStatus)}
-                  className={`flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md px-4 text-xs font-semibold transition-colors ${
+                  className={`flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold transition-colors ${
                     alreadyDone
-                      ? "border border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
-                      : "bg-[#7DD3FC] text-[#0B1220] hover:bg-sky-200"
+                      ? "border border-emerald-500/30 bg-emerald-500/15 text-emerald-700"
+                      : "bg-[#0284C7] text-white hover:bg-[#0369A1]"
                   }`}
                 >
                   <Check className="h-4 w-4" aria-hidden="true" />

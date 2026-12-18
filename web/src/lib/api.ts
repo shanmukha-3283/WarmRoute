@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  BriefingResponseSchema,
   CreatePinInput,
   CreatePinInputSchema,
   ParseCard,
@@ -146,4 +147,8 @@ export async function triggerReset() {
     { method: "POST", body: "{}" },
     z.object({ ok: z.boolean(), planVersion: z.number().int() })
   );
+}
+
+export async function fetchBriefing() {
+  return requestJson("/briefing", { method: "GET" }, BriefingResponseSchema);
 }
