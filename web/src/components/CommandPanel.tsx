@@ -7,12 +7,13 @@ import {
   Crosshair,
   Play,
   RotateCcw,
+  Sparkles,
   X,
   XCircle,
   Zap,
 } from "lucide-react";
-import { decideAgentAction, fetchAgentState } from "../lib/api";
-import { AgentState, FullState, Hotspot } from "../lib/schemas";
+import { askDispatchAgent, decideAgentAction, fetchAgentState } from "../lib/api";
+import { AgentState, FullState, Hotspot, WhatIfResponse } from "../lib/schemas";
 
 interface CommandPanelProps {
   state: FullState;
@@ -54,6 +55,23 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
   const [agentState, setAgentState] = useState<AgentState | null>(null);
   const [agentBusyId, setAgentBusyId] = useState<string | null>(null);
   const [showTrace, setShowTrace] = useState(false);
+  const [askText, setAskText] = useState("");
+  const [askBusy, setAskBusy] = useState(false);
+  const [askResult, setAskResult] = useState<WhatIfResponse | null>(null);
+
+  const runAsk = async (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setAskBusy(true);
+    try {
+      const res = await askDispatchAgent(trimmed);
+      setAskResult(res);
+    } catch {
+      // Ignore transient network errors
+    } finally {
+      setAskBusy(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -255,6 +273,58 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
                     </li>
                   ))}
                 </ul>
+              )}
+            </section>
+
+            {/* Coordinator What-If Simulator */}
+            <section className="rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-3 text-xs">
+              <p className="mb-1.5 flex items-center gap-1.5 font-display font-bold">
+                <Sparkles className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+                Ask Dispatch AI (What-If)
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAsk(askText);
+                }}
+                className="flex gap-1.5"
+              >
+                <input
+                  type="text"
+                  value={askText}
+                  onChange={(e) => setAskText(e.target.value)}
+                  placeholder="What if S1 closes?"
+                  aria-label="Ask Dispatch What-If question"
+                  className="min-h-[34px] flex-1 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-bg)] px-2.5 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={askBusy || !askText.trim()}
+                  className="min-h-[34px] rounded-lg bg-[#0284C7] px-2.5 text-[11px] font-semibold text-white disabled:opacity-40"
+                >
+                  {askBusy ? "…" : "Sim"}
+                </button>
+              </form>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {["Close S1 shelter?", "Take V1 offline?", "Nearest van to Anand Vihar?"].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={askBusy}
+                    onClick={() => {
+                      setAskText(q);
+                      void runAsk(q);
+                    }}
+                    className="rounded-md border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2 py-0.5 text-[10px] font-medium text-[var(--wr-ink-muted)] hover:border-[#0284C7] hover:text-[var(--wr-ink)]"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+              {askResult && (
+                <p className="mt-2 rounded-lg bg-[var(--wr-surface-muted)]/70 p-2 text-[11px] leading-snug">
+                  {askResult.answer}
+                </p>
               )}
             </section>
 

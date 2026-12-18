@@ -19,13 +19,14 @@ import { MapView } from "./components/MapView";
 import { ReportView } from "./components/ReportView";
 import { ShelterView } from "./components/ShelterView";
 import {
+  fetchForecast,
   fetchState,
   triggerReplay,
   triggerReset,
   triggerSurge,
   updatePinStatus,
 } from "./lib/api";
-import { FullState, Hotspot, HotspotSchema } from "./lib/schemas";
+import { ForecastZone, FullState, Hotspot, HotspotSchema } from "./lib/schemas";
 import { DelhiWeather, fetchDelhiForecast } from "./lib/weather";
 
 type TabId = "command" | "report" | "driver" | "shelter" | "briefing";
@@ -87,6 +88,7 @@ export const App: React.FC = () => {
   const initialShelterId = useMemo(() => getQueryParam("id"), []);
   const isLockedMode = useMemo(() => getQueryParam("lock") === "1", []);
   const [state, setState] = useState<FullState>(EMPTY_STATE);
+  const [hotZones, setHotZones] = useState<ForecastZone[]>([]);
   const [weather, setWeather] = useState<DelhiWeather | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -109,6 +111,9 @@ export const App: React.FC = () => {
     void fetchDelhiForecast().then((w) => {
       if (w) setWeather(w);
     });
+    void fetchForecast()
+      .then((fc) => setHotZones(fc.hotZones))
+      .catch(() => {});
   }, []);
 
   const selectTab = useCallback((next: TabId) => {
@@ -311,6 +316,7 @@ export const App: React.FC = () => {
               changedVehicleIds={changedVehicles}
               theme={theme}
               focusTarget={focusTarget}
+              hotZones={hotZones}
             />
             <div className="lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-[450] lg:w-[390px]">
               <CommandPanel
@@ -345,6 +351,8 @@ export const App: React.FC = () => {
         {tab === "report" && (
           <ReportView
             hotspots={HOTSPOTS}
+            state={state}
+            theme={theme}
             onPinCreated={() => void pollOnce(true)}
           />
         )}
@@ -353,6 +361,7 @@ export const App: React.FC = () => {
           <DriverView
             state={state}
             hotspotsById={hotspotsById}
+            theme={theme}
             initialVehicleId={initialVanId}
             locked={isLockedMode}
             onActionComplete={() => void pollOnce(true)}

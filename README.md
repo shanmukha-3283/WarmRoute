@@ -10,10 +10,10 @@ On freezing winter nights, volunteers find people sleeping outdoors and coordina
 
 | User | View | Purpose |
 |---|---|---|
-| **Coordinator** | Command view (`?tab=command`) | Civic Daylight / Night Ops map, Coordinator Action Inbox (`GET /agent`), 3-tab dispatch sheet (`Plan & Log` / `Fleet` / `Pins`), live Open-Meteo Delhi min-temp advisory, pulsing urgency pins, animated van routes, and collapsible Demo controls |
-| **Volunteer** | Report view (`?tab=report`) | 3 quick-fill presets, Web Speech voice dictation, GPS `"Use GPS"`, searchable/categorized hotspot picker, and "Say-it" report parser (`POST /reports/parse`) with smart fallback |
-| **Driver** | Driver view (`?tab=driver&van=V1&lock=1`) | Role-locked single-van view with Next Stop hero card, 1-tap Google Maps directions, collapsed upcoming stops, Crew Brief (`GET /briefing`), and realistic field outcomes (`Picked up`, `Gave Blanket Only`, `Person Not Found`, `Shelter Full`) |
-| **Shelter Warden** | Shelter Kiosk (`?tab=shelter&id=S1&lock=1`) | Live bed kiosk (`PATCH /shelters/{id}`) for `-1 Walk-in`, `+1 Bed Freed`, `Mark Full`, and `+5 Overflow Cots`, triggering automatic OR-Tools re-routing |
+| **Coordinator** | Command view (`?tab=command`) | Civic Daylight / Night Ops map, toggleable **AI Hot Zones** demand overlay (`GET /forecast`), **Coordinator Action Inbox** (`GET /agent`), **Ask Dispatch AI** What-If simulator (`POST /agent/ask`), clickable vehicle focus, and collapsible Demo controls |
+| **Volunteer** | Report view (`?tab=report`) | Uber-style map pin-drop (`Use GPS`), live duplicate-spot guard, 3 quick presets, voice dictation (`Speak`), "Say-it" parser (`POST /reports/parse`), and live post-submit Van ETA tracker |
+| **Driver** | Driver view (`?tab=driver&van=V1&lock=1`) | Rapido-style role-locked single-van card with live route mini-map, `ON DUTY / OFFLINE` pill, Spoken Route Brief (`SpeechSynthesis`), Google Maps link, 45s GPS ping (`POST /vehicles/{id}/location`), and tucked field exceptions (`Gave Blanket Only`, `Person Not Found`, `Shelter Full`) |
+| **Shelter Warden** | Shelter Kiosk (`?tab=shelter&id=S1&lock=1`) | Live bed kiosk (`PATCH /shelters/{id}`) for `-1 Walk-in`, `+1 Bed Freed`, `Mark Full`, and `+5 Overflow Cots`, triggering automatic OR-Tools re-routing with shelter eligibility tag matching (`family`, `medical`, `general`) |
 | **HQ / Ops** | Briefing & AWS view (`?tab=briefing`) | End-of-night coordinator summary, crew briefs, live AWS event/queue telemetry, and embedded architecture diagram |
 
 ## Architecture (AWS)
@@ -22,33 +22,30 @@ On freezing winter nights, volunteers find people sleeping outdoors and coordina
 
 ```mermaid
 flowchart LR
-  Web["React + Vite + Leaflet (S3 Website)"] -->|HTTPS JSON| Api["API Gateway HTTP API"]
-  Api -->|"GET /state"| StateFn["Lambda: StateFunction"]
-  Api -->|"POST /pins, PATCH /pins/{id}"| PinsFn["Lambda: PinsFunction"]
-  Api -->|"POST /vehicles/{id}/status"| VehFn["Lambda: VehiclesFunction"]
-  Api -->|"PATCH /shelters/{id}"| ShFn["Lambda: SheltersFunction"]
-  Api -->|"POST /sim/*"| SimFn["Lambda: SimFunction"]
-  Api -->|"POST /reports/parse"| ParseFn["Lambda: ParseFunction"]
-  Api -->|"GET /briefing"| BriefFn["Lambda: BriefingFunction"]
-  Api -->|"GET /agent, POST /agent/actions/{id}"| AgentFn["Lambda: AgentFunction"]
+  Web["React + Vite + Leaflet (AWS Amplify HTTPS)"] -->|HTTPS JSON| Api["API Gateway HTTP API"]
+  Api -->|"GET /state, /forecast, /briefing, /agent"| ReadFns["Lambda: State / Forecast / Briefing / Agent"]
+  Api -->|"POST /pins, /vehicles/*/location, /agent/ask"| WriteFns["Lambda: Pins / Vehicles / Parse / Agent"]
+  Api -->|"PATCH /pins/{id}, /shelters/{id}"| PatchFns["Lambda: Pins / Shelters"]
 
   ParseFn & AgentFn -->|"Converse API (or Free-Plan fallback)"| Bedrock["Amazon Bedrock (Nova Lite)"]
-  StateFn & PinsFn & VehFn & ShFn & SimFn & BriefFn & AgentFn --> DDB[("DynamoDB: warmroute (Streams + TTL)")]
+  ReadFns & WriteFns & PatchFns --> DDB[("DynamoDB: warmroute (Streams + TTL)")]
   DDB -->|"Stream (1s batch) / on failure -> SQS DLQ"| SolverFn["Lambda Container: SolverFunction (OR-Tools PDP)"]
   SolverFn -->|"WarmRoutePlanUpdated"| EB["EventBridge: warmroute-dispatch-bus"]
   EB -->|"Rule"| BriefFn & AgentFn
+  SFN["Step Functions: PatrolEscalationStateMachine (15m schedule)"] -->|"Check & escalate"| AgentFn & SNS
   SolverFn & AgentFn -->|"Urgent alerts"| SNS["SNS: warmroute-critical-alerts"]
   SolverFn -->|"SolveMs metric"| CW["CloudWatch: WarmRoute/Dispatch"]
-  S3Data["S3 Data Bucket (travel_matrix.json)"] --> StateFn & PinsFn & ParseFn & SolverFn & BriefFn & AgentFn
+  S3Data["S3 Data Bucket (travel_matrix.json, shelters.json)"] --> SolverFn & ForecastFn & AgentFn
 ```
 
 ## Repository Layout
 
 - `docs/` — [Technical specification](docs/SPEC.md), [build report](docs/Night%20Patrol%20Winter%20Hacks%20Build%20Report.md), and [AWS architecture diagram](docs/architecture.svg)
-- `data/` — Synthetic Delhi config, 40 hotspots with Hindi/Hinglish aliases, 4 shelters, 4 vans, and precomputed `44x44` road travel matrix (`data/travel_matrix.json`, source `osrm_osm_delhi_road`)
+- `data/` — Synthetic Delhi config, 40 hotspots with Hindi/Hinglish aliases, 4 shelters with eligibility tags (`general`, `family`, `women`, `medical`, `elderly`), 4 vans, and precomputed `44x44` road travel matrix (`data/travel_matrix.json`, source `osrm_osm_delhi_road`)
 - `scripts/` — Delhi road matrix builder (`scripts/build_travel_matrix.py`)
-- `solver/` — Pure-Python two-stage solver (CP-SAT shelter assignment + OR-Tools PDP routing), greedy baseline, template-based explanations, `TravelMatrix` lookup, unit tests, and Lambda container `Dockerfile`
-- `api/` — Python 3.12 AWS Lambda handlers (`state.py`, `pins.py`, `vehicles.py`, `shelters.py`, `sim.py`, `parse.py`, `briefing.py`, `agent.py`, `solver_handler.py`), `eval_parse.py`, and unit tests
+- `solver/` — Pure-Python two-stage solver (CP-SAT shelter tag assignment + OR-Tools PDP routing with dynamic Cold-Risk Index), greedy baseline, template-based explanations, `TravelMatrix` lookup, and Lambda container `Dockerfile`
+- `api/` — Python 3.12 AWS Lambda handlers (`state.py`, `pins.py`, `vehicles.py`, `shelters.py`, `forecast.py`, `sim.py`, `parse.py`, `briefing.py`, `agent.py`, `solver_handler.py`), `eval_parse.py`, and unit tests
+- `mcp_server.py` — Standalone Model Context Protocol (MCP) stdio server exposing `warmroute_get_state`, `warmroute_forecast_hot_zones`, `warmroute_simulate_what_if`, and `warmroute_run_agent`
 - `sim/` — Discrete-time synthetic night simulator (`step_minutes=15`) and parallelized 50-night benchmark (`sim/benchmark.py`, `sim/results.md`)
 - `eval/` — 30-message Hindi/Hinglish/English evaluation dataset (`eval/messages.jsonl`)
 - `web/` — React 18 + Vite + TypeScript (strict) + Tailwind + Leaflet + Zod frontend (`web/DESIGN.md`)
@@ -91,11 +88,12 @@ OR-Tools PDP cuts average distance driven per night by **44.7%** (`214.8 km` vs 
 
 ## Live Deployment (AWS `us-east-1`)
 
-- **Web App (S3 Static Website):** http://warmroute-warmroutewebbucket-oqwplgc9i1a9.s3-website-us-east-1.amazonaws.com
+- **HTTPS Web App (AWS Amplify Hosting):** https://prod.d1x8ypvjy33qwo.amplifyapp.com (eliminates HTTP `"Not secure"` warnings and enables mobile GPS + voice dictation)
+- **HTTP Backup (S3 Static Website):** http://warmroute-warmroutewebbucket-oqwplgc9i1a9.s3-website-us-east-1.amazonaws.com
 - **HTTP API:** https://i0nlwsrqfa.execute-api.us-east-1.amazonaws.com
 - **DynamoDB Table:** `warmroute` (Streams enabled, 24h TTL on pins, `1s` stream batching)
-- **S3 Data Bucket:** `warmroute-warmroutedatabucket-fwaahlyglxjr` (hosts `data/travel_matrix.json`, source `osrm_osm_delhi_road`)
-- **EventBridge Bus & Briefing:** `warmroute-dispatch-bus` (`WarmRoutePlanUpdated` -> `BriefingFunction` -> `GET /briefing`)
+- **S3 Data Bucket:** `warmroute-warmroutedatabucket-fwaahlyglxjr` (hosts `data/travel_matrix.json` & `data/shelters.json`)
+- **Orchestration & AI:** EventBridge `warmroute-dispatch-bus` (`BriefingFunction` + `AgentFunction`), Step Functions `PatrolEscalationStateMachine` (`15m` schedule), Forecast `GET /forecast`, What-If `POST /agent/ask`, MCP stdio server (`mcp_server.py`)
 - **Resilience & Observability:** SQS DLQ `warmroute-solver-dlq`, SNS topic `warmroute-critical-alerts`, CloudWatch namespace `WarmRoute/Dispatch` (`SolveMs`)
 - **Verified Live Re-plan Latency:** `3.48s` end-to-end (`POST /pins` -> DynamoDB Stream -> OR-Tools container Lambda -> `GET /state?since=`)
 

@@ -29,28 +29,28 @@
   <text x="36" y="42" class="title">WarmRoute — AWS Event-Driven Architecture (us-east-1)</text>
   <text x="36" y="64" class="sub">Decision support only · Synthetic Delhi data · Zero-server pay-per-request stack</text>
 
-  <!-- Web S3 -->
+  <!-- Web Amplify -->
   <rect x="36" y="120" width="185" height="96" class="panel-accent"/>
-  <text x="52" y="150" class="lbl">Amazon S3 Static Web</text>
+  <text x="52" y="150" class="lbl">AWS Amplify (HTTPS)</text>
   <text x="52" y="170" class="meta">React + Vite + Leaflet</text>
   <text x="52" y="188" class="sub">Dispatch · Report · Driver · Shelter</text>
-  <text x="52" y="204" class="meta">2s ?since= polling</text>
+  <text x="52" y="204" class="meta">GPS + Voice + 2s polling</text>
 
   <!-- API Gateway -->
   <rect x="276" y="120" width="185" height="96" class="panel"/>
   <text x="292" y="150" class="lbl">API Gateway HTTP API</text>
-  <text x="292" y="170" class="meta">GET /state · /briefing · /agent</text>
-  <text x="292" y="188" class="meta">POST /pins · /reports/parse · /agent</text>
+  <text x="292" y="170" class="meta">GET /state · /forecast · /agent</text>
+  <text x="292" y="188" class="meta">POST /pins · /vehicles/loc · /ask</text>
   <text x="292" y="204" class="meta">PATCH /pins · /shelters · /sim/*</text>
 
   <!-- API Lambdas -->
   <rect x="520" y="96" width="210" height="148" class="panel"/>
   <text x="536" y="124" class="lbl">AWS Lambda (Python 3.12)</text>
-  <text x="536" y="144" class="meta">State · Pins · Vehicles · Sim</text>
-  <text x="536" y="162" class="meta">SheltersFunction (live beds)</text>
+  <text x="536" y="144" class="meta">State · Pins · Vehicles · Shelters</text>
+  <text x="536" y="162" class="meta">ForecastFunction (Hot Zones AI)</text>
   <text x="536" y="180" class="meta">ParseFunction (Bedrock + hints)</text>
   <text x="536" y="198" class="meta">BriefingFunction (HTTP + EB)</text>
-  <text x="536" y="216" class="meta">AgentFunction (Action Inbox)</text>
+  <text x="536" y="216" class="meta">AgentFunction (What-If + Inbox)</text>
 
   <!-- Amazon Bedrock -->
   <rect x="810" y="96" width="270" height="84" class="panel-ai"/>
@@ -86,11 +86,11 @@
   <text x="52" y="494" class="meta">warmroute-solver-dlq</text>
   <text x="52" y="512" class="sub">Failed stream batch capture</text>
 
-  <!-- EventBridge -->
+  <!-- EventBridge + Step Functions -->
   <rect x="304" y="446" width="245" height="80" class="panel-ai"/>
-  <text x="320" y="474" class="lbl">Amazon EventBridge</text>
-  <text x="320" y="494" class="meta">warmroute-dispatch-bus</text>
-  <text x="320" y="512" class="sub">WarmRoutePlanUpdated -> Briefing + Agent</text>
+  <text x="320" y="474" class="lbl">EventBridge &amp; Step Functions</text>
+  <text x="320" y="494" class="meta">warmroute-dispatch-bus + 15m</text>
+  <text x="320" y="512" class="sub">StateMachine -> Agent &amp; SNS</text>
 
   <!-- SNS -->
   <rect x="586" y="446" width="230" height="80" class="panel-msg"/>

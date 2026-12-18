@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import L from "leaflet";
 import {
+  CircleMarker,
   MapContainer,
   Marker,
   Polyline,
@@ -8,7 +9,7 @@ import {
   TileLayer,
   useMap,
 } from "react-leaflet";
-import { FullState, Hotspot, Pin, Shelter, Vehicle } from "../lib/schemas";
+import { ForecastZone, FullState, Hotspot, Pin, Shelter, Vehicle } from "../lib/schemas";
 
 interface MapViewProps {
   state: FullState;
@@ -16,6 +17,7 @@ interface MapViewProps {
   changedVehicleIds: Set<string>;
   theme: "light" | "dark";
   focusTarget: { lat: number; lng: number; seq: number } | null;
+  hotZones?: ForecastZone[];
 }
 
 const DELHI_CENTER: [number, number] = [28.6358, 77.2245];
@@ -151,7 +153,10 @@ function createVehicleIcon(
 }
 
 export const MapView: React.FC<MapViewProps> = React.memo(
-  ({ state, hotspotsById, changedVehicleIds, theme, focusTarget }) => {
+  ({ state, hotspotsById, changedVehicleIds, theme, focusTarget, hotZones = [] }) => {
+    const [showRoutes, setShowRoutes] = useState(true);
+    const [showHotZones, setShowHotZones] = useState(true);
+    const [selectedVehId, setSelectedVehId] = useState<string | null>(null);
     const sheltersById = useMemo(() => {
       const m = new Map<string, Shelter>();
       for (const s of state.shelters) m.set(s.id, s);
@@ -239,29 +244,64 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           />
           <TileLayer key={`ref-${theme}`} url={labelTileUrl} />
 
-          {routeLines.map((line) => (
-            <React.Fragment
-              key={`${line.vehicleId}-${line.changed ? "flash" : "steady"}`}
-            >
-              <Polyline
-                positions={line.points}
+          {/* AI Demand Hot-Zones Overlay */}
+          {showHotZones &&
+            hotZones.map((zone) => (
+              <CircleMarker
+                key={`hz-${zone.hotspotId}`}
+                center={[zone.lat, zone.lng]}
+                radius={Math.max(14, Math.round(zone.riskScore / 3.4))}
                 pathOptions={{
-                  color: routeCasing,
-                  weight: 6.5,
-                  opacity: 0.85,
+                  color: zone.level === "HIGH" ? "#E11D48" : "#D97706",
+                  fillColor: zone.level === "HIGH" ? "#E11D48" : "#F59E0B",
+                  fillOpacity: 0.16,
+                  weight: 1.5,
+                  dashArray: "4 3",
                 }}
-              />
-              <Polyline
-                positions={line.points}
-                pathOptions={{
-                  color: line.color,
-                  weight: line.changed ? 4.5 : 3.2,
-                  opacity: 0.96,
-                  className: line.changed ? "wr-route-changed" : undefined,
-                }}
-              />
-            </React.Fragment>
-          ))}
+              >
+                <Popup>
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-display font-bold">
+                      AI Demand Zone · {zone.name}
+                    </p>
+                    <p className="font-mono-num">
+                      Risk Score {zone.riskScore}/100 ({zone.level})
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      {zone.activePins} active pin(s) now
+                    </p>
+                  </div>
+                </Popup>
+              </CircleMarker>
+            ))}
+
+          {showRoutes &&
+            routeLines.map((line) => {
+              const dimmed = selectedVehId !== null && selectedVehId !== line.vehicleId;
+              return (
+                <React.Fragment
+                  key={`${line.vehicleId}-${line.changed ? "flash" : "steady"}`}
+                >
+                  <Polyline
+                    positions={line.points}
+                    pathOptions={{
+                      color: routeCasing,
+                      weight: dimmed ? 4 : 6.5,
+                      opacity: dimmed ? 0.35 : 0.85,
+                    }}
+                  />
+                  <Polyline
+                    positions={line.points}
+                    pathOptions={{
+                      color: line.color,
+                      weight: line.changed ? 4.5 : 3.2,
+                      opacity: dimmed ? 0.3 : 0.96,
+                      className: line.changed ? "wr-route-changed" : undefined,
+                    }}
+                  />
+                </React.Fragment>
+              );
+            })}
 
           {state.shelters.map((shelter) => (
             <Marker
@@ -320,9 +360,13 @@ export const MapView: React.FC<MapViewProps> = React.memo(
               position={[veh.lat, veh.lng]}
               icon={createVehicleIcon(veh, theme)}
               zIndexOffset={500}
+              eventHandlers={{
+                click: () =>
+                  setSelectedVehId((cur) => (cur === veh.id ? null : veh.id)),
+              }}
             >
               <Popup>
-                <div className="space-y-0.5 text-xs">
+                <div className="space-y-1 text-xs">
                   <p className="font-display font-semibold">
                     {veh.name} ({veh.id})
                   </p>
@@ -330,16 +374,22 @@ export const MapView: React.FC<MapViewProps> = React.memo(
                     {veh.status} · Cap {veh.capacity} · Onboard{" "}
                     {veh.onboard.length}
                   </p>
+                  <a
+                    href={`?tab=driver&van=${veh.id}&lock=1`}
+                    className="inline-block font-semibold text-[#0284C7] hover:underline"
+                  >
+                    Open Driver View →
+                  </a>
                 </div>
               </Popup>
             </Marker>
           ))}
         </MapContainer>
 
-        {/* Floating Map Legend */}
+        {/* Floating Map Legend + Layer Toggles */}
         <div
-          aria-label="Map legend"
-          className="pointer-events-auto absolute bottom-3 left-3 z-[400] flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3.5 py-2 text-[11px] font-medium text-[var(--wr-ink)] shadow-lg backdrop-blur-md"
+          aria-label="Map legend and layers"
+          className="pointer-events-auto absolute bottom-3 left-3 z-[400] flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3 py-2 text-[11px] font-medium text-[var(--wr-ink)] shadow-lg backdrop-blur-md"
         >
           <span className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-[#E11D48]" />
@@ -355,8 +405,30 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           </span>
           <span className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#059669]" />
-            Shelter beds
+            Shelters
           </span>
+          <button
+            type="button"
+            onClick={() => setShowRoutes((v) => !v)}
+            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+              showRoutes
+                ? "border-[#0284C7] bg-[#0284C7]/15 text-[#0284C7]"
+                : "border-[var(--wr-border)] text-[var(--wr-ink-muted)]"
+            }`}
+          >
+            Routes
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHotZones((v) => !v)}
+            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+              showHotZones
+                ? "border-amber-600 bg-amber-500/15 text-amber-800"
+                : "border-[var(--wr-border)] text-[var(--wr-ink-muted)]"
+            }`}
+          >
+            AI Hot Zones
+          </button>
         </div>
       </div>
     );

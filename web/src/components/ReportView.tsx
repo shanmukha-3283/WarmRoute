@@ -8,9 +8,11 @@ import {
   MicOff,
   Search,
   Send,
+  Truck,
 } from "lucide-react";
+import { CircleMarker, MapContainer, TileLayer, Tooltip, useMapEvents } from "react-leaflet";
 import { createPin, parseReportMessage } from "../lib/api";
-import { Hotspot, Need, ParseCard } from "../lib/schemas";
+import { FullState, Hotspot, Need, ParseCard } from "../lib/schemas";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -39,6 +41,8 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 interface ReportViewProps {
   hotspots: Hotspot[];
+  state: FullState;
+  theme: "light" | "dark";
   onPinCreated: () => void;
 }
 
@@ -109,17 +113,30 @@ function haversineApprox(lat1: number, lng1: number, lat2: number, lng2: number)
   return dLat * dLat + dLng * dLng;
 }
 
+const MapTapSelector: React.FC<{
+  onTapCoords: (lat: number, lng: number) => void;
+}> = ({ onTapCoords }) => {
+  useMapEvents({
+    click(ev) {
+      onTapCoords(ev.latlng.lat, ev.latlng.lng);
+    },
+  });
+  return null;
+};
+
 export const ReportView: React.FC<ReportViewProps> = ({
   hotspots,
+  state,
+  theme,
   onPinCreated,
 }) => {
   const [message, setMessage] = useState("");
   const [parsing, setParsing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [parseCard, setParseCard] = useState<ParseCard | null>(null);
-  const [showManual, setShowManual] = useState(false);
+  const [showManual, setShowManual] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [trackedPinId, setTrackedPinId] = useState<string | null>(null);
 
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsLabel, setGpsLabel] = useState<string | null>(null);
@@ -133,6 +150,96 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const [needs, setNeeds] = useState<Need[]>([]);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const selectedHotspot = useMemo(
+    () => hotspots.find((h) => h.id === hotspotId) ?? hotspots[0],
+    [hotspots, hotspotId]
+  );
+
+  const filteredHotspots = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return hotspots.filter((hs) => {
+      if (kindFilter !== "all" && hs.kind !== kindFilter) return false;
+      if (!q) return true;
+      return (
+        hs.name.toLowerCase().includes(q) ||
+        hs.aliases.some((a) => a.toLowerCase().includes(q))
+      );
+    });
+  }, [hotspots, kindFilter, searchQuery]);
+
+  // Duplicate-spot guard against live active pins
+  const existingAtHotspot = useMemo(
+    () =>
+      state.pins.filter(
+        (p) =>
+          p.hotspotId === hotspotId &&
+          (p.status === "OPEN" || p.status === "ASSIGNED" || p.status === "PICKED_UP")
+      ),
+    [state.pins, hotspotId]
+  );
+
+  // Uber-style post-submit live van ETA tracker
+  const trackedStatus = useMemo(() => {
+    if (!trackedPinId) return null;
+    const pin = state.pins.find((p) => p.id === trackedPinId);
+    if (!pin) return null;
+    let assignedVehName: string | null = null;
+    let pickupEta: number | null = null;
+    for (const r of state.plan.routes) {
+      const stop = r.stops.find((s) => s.pinId === pin.id && s.type === "pickup");
+      if (stop) {
+        assignedVehName =
+          state.vehicles.find((v) => v.id === r.vehicleId)?.name ?? r.vehicleId;
+        pickupEta = stop.etaMinutes;
+        break;
+      }
+      if (r.stops.some((s) => s.pinId === pin.id && s.type === "dropoff")) {
+        assignedVehName =
+          state.vehicles.find((v) => v.id === r.vehicleId)?.name ?? r.vehicleId;
+      }
+    }
+    const hsName = hotspots.find((h) => h.id === pin.hotspotId)?.name ?? pin.hotspotId;
+    return { pin, assignedVehName, pickupEta, hsName };
+  }, [trackedPinId, state.pins, state.plan.routes, state.vehicles, hotspots]);
+
+  const snapNearestHotspot = (lat: number, lng: number, prefix: string) => {
+    let nearest = hotspots[0];
+    let bestDist = Infinity;
+    for (const hs of hotspots) {
+      const d = haversineApprox(lat, lng, hs.lat, hs.lng);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = hs;
+      }
+    }
+    if (nearest) {
+      setHotspotId(nearest.id);
+      setGpsLabel(`${prefix}: ${nearest.name}`);
+      setShowManual(true);
+    }
+  };
+
+  const handleUseGps = () => {
+    setErrorMsg(null);
+    if (!("geolocation" in navigator)) {
+      setErrorMsg("GPS not supported in this browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setGpsCoords({ lat, lng });
+        snapNearestHotspot(lat, lng, "GPS matched");
+      },
+      () => {
+        setErrorMsg("Location permission blocked or denied; tap the map or pick a station below.");
+        setShowManual(true);
+      },
+      { timeout: 6000 }
+    );
+  };
 
   const getSpeechCtor = (): SpeechRecognitionCtor | null => {
     if (typeof window === "undefined") return null;
@@ -175,54 +282,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
     setUrgency(preset.urgency);
     setNeeds(preset.needs);
     setShowManual(true);
-    setSuccessMsg(null);
     setErrorMsg(null);
-  };
-
-  const filteredHotspots = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return hotspots.filter((hs) => {
-      if (kindFilter !== "all" && hs.kind !== kindFilter) return false;
-      if (!q) return true;
-      return (
-        hs.name.toLowerCase().includes(q) ||
-        hs.aliases.some((a) => a.toLowerCase().includes(q))
-      );
-    });
-  }, [hotspots, kindFilter, searchQuery]);
-
-  const handleUseGps = () => {
-    setErrorMsg(null);
-    if (!("geolocation" in navigator)) {
-      setErrorMsg("GPS not supported in this browser.");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setGpsCoords({ lat, lng });
-        let nearest = hotspots[0];
-        let bestDist = Infinity;
-        for (const hs of hotspots) {
-          const d = haversineApprox(lat, lng, hs.lat, hs.lng);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = hs;
-          }
-        }
-        if (nearest) {
-          setHotspotId(nearest.id);
-          setGpsLabel(`Nearest to GPS: ${nearest.name}`);
-          setShowManual(true);
-        }
-      },
-      () => {
-        setErrorMsg("Location permission denied; pick a hotspot manually below.");
-        setShowManual(true);
-      },
-      { timeout: 6000 }
-    );
   };
 
   const applyExtractedReport = (card: ParseCard) => {
@@ -253,7 +313,6 @@ export const ReportView: React.FC<ReportViewProps> = ({
     e.preventDefault();
     if (!message.trim()) return;
     setErrorMsg(null);
-    setSuccessMsg(null);
     setParsing(true);
     try {
       const card = await parseReportMessage(
@@ -263,11 +322,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
       );
       setParseCard(card);
       applyExtractedReport(card);
-      if (card.status === "fallback") {
-        setShowManual(true);
-      }
+      setShowManual(true);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not parse report.");
+      setErrorMsg(err instanceof Error ? err.message : "Could not read note; verify below.");
       setShowManual(true);
     } finally {
       setParsing(false);
@@ -282,7 +339,6 @@ export const ReportView: React.FC<ReportViewProps> = ({
 
   const handleConfirmPin = async (rawMsg?: string) => {
     setErrorMsg(null);
-    setSuccessMsg(null);
     setSubmitting(true);
     try {
       const created = await createPin({
@@ -292,15 +348,12 @@ export const ReportView: React.FC<ReportViewProps> = ({
         needs,
         rawMessage: rawMsg ? rawMsg.slice(0, 500) : undefined,
       });
-      const hsName =
-        hotspots.find((h) => h.id === created.hotspotId)?.name ??
-        created.hotspotId;
-      setSuccessMsg(`Pin confirmed at ${hsName} (${created.headcount} people).`);
+      setTrackedPinId(created.id);
       setParseCard(null);
       setMessage("");
       onPinCreated();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to save pin.");
+      setErrorMsg(err instanceof Error ? err.message : "Failed to send pickup request.");
     } finally {
       setSubmitting(false);
     }
@@ -312,121 +365,224 @@ export const ReportView: React.FC<ReportViewProps> = ({
     needs.includes("medical") ||
     needs.includes("child");
 
+  const tileBase =
+    theme === "light"
+      ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+      : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+  const tileRef =
+    theme === "light"
+      ? "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+      : "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}";
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-4 sm:p-6">
-      <section className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      {/* Uber-Style Live Post-Submit Tracker */}
+      {trackedStatus && (
+        <section
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border-2 border-[#059669] bg-[var(--wr-surface-solid)] p-4 shadow-md"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-700">
+                {trackedStatus.assignedVehName ? (
+                  <Truck className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                )}
+              </span>
+              <div>
+                <p className="font-display text-sm font-bold">
+                  {trackedStatus.pin.status === "DELIVERED"
+                    ? "Dropped safely at shelter"
+                    : trackedStatus.pin.status === "PICKED_UP"
+                    ? `${trackedStatus.assignedVehName ?? "Patrol Van"} picked up · Heading to shelter`
+                    : trackedStatus.assignedVehName
+                    ? `${trackedStatus.assignedVehName} assigned${
+                        trackedStatus.pickupEta !== null
+                          ? ` · ETA ${trackedStatus.pickupEta} min`
+                          : ""
+                      }`
+                    : "Request logged · Matching nearest patrol van…"}
+                </p>
+                <p className="mt-0.5 text-xs text-[var(--wr-ink-muted)]">
+                  {trackedStatus.hsName} · {trackedStatus.pin.headcount} people ·{" "}
+                  <span className="font-mono-num font-semibold">{trackedStatus.pin.status}</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTrackedPinId(null)}
+              className="text-xs font-semibold text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
+            >
+              Done
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Interactive Pin-Drop Pickup Map */}
+      <section className="overflow-hidden rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] shadow-sm">
+        <div className="flex items-center justify-between gap-3 border-b border-[var(--wr-border)] px-4 py-3">
           <div>
-            <h2 className="font-display text-xl font-bold">
-              Field Volunteer Report
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--wr-ink-muted)]">
-              Type in Hindi, Hinglish, or English. Nothing dispatches until you confirm.
+            <h2 className="font-display text-lg font-bold">Request Patrol Pickup</h2>
+            <p className="text-xs text-[var(--wr-ink-muted)]">
+              Tap map or use GPS to snap nearest Delhi spot
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleUseGps}
-              className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold hover:border-[#0284C7]"
-            >
-              <LocateFixed className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
-              Use GPS
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowManual((v) => !v)}
-              className="min-h-[42px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] px-3 text-xs font-semibold text-[#0284C7] hover:bg-[var(--wr-surface-muted)]"
-            >
-              {showManual ? "Hide Form" : "Manual Form"}
-            </button>
-          </div>
-        </div>
-
-        {gpsLabel && (
-          <p className="mb-3 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-[#0284C7]">
-            {gpsLabel}
-          </p>
-        )}
-
-        {/* 1-Tap Field Quick Presets */}
-        <div className="mb-4">
-          <p className="mb-2 text-xs font-semibold text-[var(--wr-ink-muted)]">
-            Quick report presets (tap to pre-fill):
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {QUICK_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => applyPreset(preset)}
-                className={`min-h-[56px] rounded-xl border p-3 text-left transition-colors ${preset.accent}`}
-              >
-                <p className="font-display text-xs font-bold">{preset.title}</p>
-                <p className="mt-0.5 text-[11px] text-[var(--wr-ink-muted)]">
-                  {preset.subtitle}
-                </p>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form onSubmit={handleAnalyze} className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="sayit-input" className="block text-xs font-semibold">
-              Or describe / dictate what you see
-            </label>
-            {speechSupported && (
-              <button
-                type="button"
-                onClick={toggleVoice}
-                className={`flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
-                  listening
-                    ? "border-rose-500 bg-rose-500/15 text-rose-700"
-                    : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink)]"
-                }`}
-              >
-                {listening ? (
-                  <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Mic className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
-                )}
-                {listening ? "Listening…" : "Speak"}
-              </button>
-            )}
-          </div>
-          <textarea
-            id="sayit-input"
-            name="reportMessage"
-            autoComplete="off"
-            rows={3}
-            maxLength={500}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="e.g. 3 log station ke paas so rahe hain, ek bimaar lag raha hai…"
-            className="w-full rounded-xl border border-[var(--wr-border)] bg-[var(--wr-bg)] p-3 text-sm placeholder:text-[var(--wr-ink-muted)] focus:border-[#0284C7] focus-visible:outline-2 focus-visible:outline-[#0284C7]"
-          />
-          <div className="flex flex-wrap gap-2">
-            {SAMPLES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setMessage(s)}
-                className="min-h-[36px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/70 px-2.5 py-1 text-left text-xs text-[var(--wr-ink-muted)] hover:border-[#0284C7] hover:text-[var(--wr-ink)]"
-              >
-                {s.slice(0, 44)}…
-              </button>
-            ))}
-          </div>
           <button
-            type="submit"
-            disabled={parsing || !message.trim()}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2.5 font-display text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0369A1] disabled:opacity-50"
+            type="button"
+            onClick={handleUseGps}
+            className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0284C7] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#0369A1]"
           >
-            <Send className="h-4 w-4" aria-hidden="true" />
-            {parsing ? "Reading note…" : "Check Note Details"}
+            <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
+            Use GPS
           </button>
-        </form>
+        </div>
+
+        <div className="relative h-48 w-full bg-[var(--wr-bg)]">
+          <MapContainer
+            center={[selectedHotspot?.lat ?? 28.6358, selectedHotspot?.lng ?? 77.2245]}
+            zoom={12}
+            style={{ height: "100%", width: "100%" }}
+            zoomControl={false}
+          >
+            <MapTapSelector
+              onTapCoords={(lat, lng) => snapNearestHotspot(lat, lng, "Map pin snapped")}
+            />
+            <TileLayer key={`r-base-${theme}`} url={tileBase} />
+            <TileLayer key={`r-ref-${theme}`} url={tileRef} />
+            {hotspots.slice(0, 20).map((hs) => {
+              const selected = hs.id === hotspotId;
+              return (
+                <CircleMarker
+                  key={hs.id}
+                  center={[hs.lat, hs.lng]}
+                  radius={selected ? 9 : 4.5}
+                  eventHandlers={{
+                    click: () => {
+                      setHotspotId(hs.id);
+                      setGpsLabel(`Selected spot: ${hs.name}`);
+                    },
+                  }}
+                  pathOptions={{
+                    color: selected ? "#FFFFFF" : "#0284C7",
+                    fillColor: selected ? "#E11D48" : "#0284C7",
+                    fillOpacity: selected ? 1 : 0.45,
+                    weight: selected ? 2.5 : 1,
+                  }}
+                >
+                  {selected && (
+                    <Tooltip permanent direction="top" offset={[0, -8]}>
+                      {hs.name}
+                    </Tooltip>
+                  )}
+                </CircleMarker>
+              );
+            })}
+          </MapContainer>
+        </div>
+
+        <div className="space-y-4 p-4 sm:p-5">
+          {gpsLabel && (
+            <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-[#0284C7]">
+              {gpsLabel}
+            </p>
+          )}
+
+          {existingAtHotspot.length > 0 && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-xs text-amber-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>Possible duplicate:</strong> {existingAtHotspot.length} active report(s) already at{" "}
+                <strong>{selectedHotspot?.name}</strong> (
+                {existingAtHotspot.reduce((s, p) => s + p.headcount, 0)} people · {existingAtHotspot[0].status}). Only submit if this is a different group.
+              </span>
+            </div>
+          )}
+
+          {/* 1-Tap Quick Situation Presets */}
+          <div>
+            <p className="mb-2 text-xs font-semibold text-[var(--wr-ink-muted)]">
+              Situation preset (1 tap):
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {QUICK_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset)}
+                  className={`min-h-[54px] rounded-xl border p-3 text-left transition-colors ${preset.accent}`}
+                >
+                  <p className="font-display text-xs font-bold">{preset.title}</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--wr-ink-muted)]">
+                    {preset.subtitle}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Optional Voice / Say-it Hinglish note */}
+          <form onSubmit={handleAnalyze} className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="sayit-input" className="block text-xs font-semibold">
+                Optional voice / Hinglish note
+              </label>
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={toggleVoice}
+                  className={`flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
+                    listening
+                      ? "border-rose-500 bg-rose-500/15 text-rose-700"
+                      : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink)]"
+                  }`}
+                >
+                  {listening ? (
+                    <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Mic className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+                  )}
+                  {listening ? "Listening…" : "Speak"}
+                </button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                id="sayit-input"
+                type="text"
+                maxLength={500}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="e.g. 3 log station ke paas so rahe hain…"
+                className="min-h-[42px] flex-1 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-bg)] px-3 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={parsing || !message.trim()}
+                className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#0284C7]/40 bg-[#0284C7]/12 px-3 text-xs font-bold text-[#0284C7] hover:bg-[#0284C7]/20 disabled:opacity-40"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                {parsing ? "Reading…" : "Auto-Fill"}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SAMPLES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setMessage(s)}
+                  className="rounded-md border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 px-2 py-1 text-[11px] text-[var(--wr-ink-muted)] hover:border-[#0284C7]"
+                >
+                  {s.slice(0, 36)}…
+                </button>
+              ))}
+            </div>
+          </form>
+        </div>
       </section>
 
       {errorMsg && (
@@ -438,58 +594,30 @@ export const ReportView: React.FC<ReportViewProps> = ({
         </div>
       )}
 
-      {successMsg && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm font-medium text-emerald-700"
-        >
-          <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>{successMsg}</span>
-        </div>
-      )}
-
-      {parseCard && parseCard.status !== "fallback" && (
+      {showManual && (
         <section
-          aria-label="Parsed report confirmation"
-          className="space-y-4 rounded-2xl border border-[#0284C7]/40 bg-[var(--wr-surface-solid)] p-5 shadow-sm"
+          aria-label="Pickup request details"
+          className="space-y-4 rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm"
         >
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold">
-              Confirm Parsed Pin
-            </h3>
-            <span className="font-mono-num text-xs font-semibold text-[#0284C7]">
-              {parseCard.status === "needs_clarification"
-                ? "NEEDS CLARIFICATION"
-                : "READY"}
-            </span>
-          </div>
-
           {hasHighRiskFlag && (
             <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                <strong>Medical / Child priority:</strong> Verify before confirming. For emergencies call 112.
+                <strong>Medical / Child priority:</strong> For life-threatening emergencies call <strong>112</strong> immediately.
               </span>
             </div>
           )}
 
-          {parseCard.report.clarifying_question && (
-            <p className="text-sm font-medium text-amber-700">
-              {parseCard.report.clarifying_question}
-            </p>
-          )}
-
-          {parseCard.candidates.length > 0 && (
+          {parseCard?.candidates && parseCard.candidates.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {parseCard.candidates.map((c) => (
                 <button
                   key={c.hotspotId}
                   type="button"
                   onClick={() => setHotspotId(c.hotspotId)}
-                  className={`flex min-h-[42px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${
+                  className={`flex min-h-[38px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold ${
                     hotspotId === c.hotspotId
-                      ? "border-[#0284C7] bg-[#0284C7]/12 text-[#0284C7]"
+                      ? "border-[#0284C7] bg-[#0284C7]/15 text-[#0284C7]"
                       : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)]"
                   }`}
                 >
@@ -500,57 +628,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => handleConfirmPin(message)}
-            className="min-h-[48px] w-full rounded-xl bg-[#059669] px-4 py-2.5 font-display text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
-          >
-            {submitting ? "Dispatching…" : "Confirm & Dispatch Pin"}
-          </button>
-        </section>
-      )}
-
-      {showManual && (
-        <section
-          aria-label="Manual report form"
-          className="space-y-4 rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm"
-        >
-          <h3 className="font-display text-base font-bold">
-            Dispatch Details
-          </h3>
-
-          {parseCard?.status === "fallback" && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs"
-            >
-              <p className="font-medium">
-                Pre-filled count, urgency &amp; location matches from your note — please confirm below before sending:
-              </p>
-              {parseCard.candidates.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {parseCard.candidates.map((c) => (
-                    <button
-                      key={c.hotspotId}
-                      type="button"
-                      onClick={() => setHotspotId(c.hotspotId)}
-                      className={`min-h-[38px] rounded-lg border px-2.5 text-xs font-semibold ${
-                        hotspotId === c.hotspotId
-                          ? "border-[#0284C7] bg-[#0284C7]/15 text-[#0284C7]"
-                          : "border-[var(--wr-border)] bg-[var(--wr-surface-solid)]"
-                      }`}
-                    >
-                      {c.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Category + Search Filter */}
+          {/* Location Picker */}
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5">
               {KIND_FILTERS.map((f) => (
@@ -558,7 +636,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => setKindFilter(f.id)}
-                  className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold ${
+                  className={`min-h-[32px] rounded-full border px-2.5 text-xs font-semibold ${
                     kindFilter === f.id
                       ? "border-[#0284C7] bg-[#0284C7] text-white"
                       : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)]"
@@ -582,14 +660,12 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 className="min-h-[42px] w-full rounded-xl border border-[var(--wr-border)] bg-[var(--wr-bg)] pr-3 pl-9 text-sm"
               />
             </div>
-            <label htmlFor="manual-hotspot" className="block text-xs font-semibold">
-              Hotspot Location ({filteredHotspots.length})
-            </label>
             <select
               id="manual-hotspot"
+              aria-label="Pickup location"
               value={hotspotId}
               onChange={(e) => setHotspotId(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-[var(--wr-border)] bg-[var(--wr-bg)] px-3 text-sm"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--wr-border)] bg-[var(--wr-bg)] px-3 text-sm font-semibold"
             >
               {(filteredHotspots.length > 0 ? filteredHotspots : hotspots).map((hs) => (
                 <option key={hs.id} value={hs.id}>
@@ -606,7 +682,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 type="button"
                 aria-label="Decrease headcount"
                 onClick={() => setHeadcount((c) => Math.max(1, c - 1))}
-                className="h-[44px] w-[44px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-lg font-bold"
+                className="h-[42px] w-[42px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-lg font-bold"
               >
                 -
               </button>
@@ -617,7 +693,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 type="button"
                 aria-label="Increase headcount"
                 onClick={() => setHeadcount((c) => Math.min(50, c + 1))}
-                className="h-[44px] w-[44px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-lg font-bold"
+                className="h-[42px] w-[42px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-lg font-bold"
               >
                 +
               </button>
@@ -638,7 +714,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setUrgency(item.id)}
-                  className={`min-h-[44px] rounded-xl border px-2 text-xs font-bold ${
+                  className={`min-h-[42px] rounded-xl border px-2 text-xs font-bold ${
                     urgency === item.id
                       ? item.cls
                       : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)]"
@@ -660,7 +736,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => toggleNeed(opt.id)}
-                    className={`min-h-[42px] rounded-lg border px-3 text-xs font-semibold ${
+                    className={`min-h-[38px] rounded-lg border px-3 text-xs font-semibold ${
                       active
                         ? "border-[#0284C7] bg-[#0284C7]/15 text-[#0284C7]"
                         : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)]"
@@ -677,9 +753,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
             type="button"
             disabled={submitting}
             onClick={() => handleConfirmPin(message)}
-            className="min-h-[48px] w-full rounded-xl bg-[#059669] px-4 py-2.5 font-display text-sm font-semibold text-white shadow-sm hover:bg-[#047857] disabled:opacity-50"
+            className="min-h-[50px] w-full rounded-xl bg-[#059669] px-4 py-2.5 font-display text-sm font-bold text-white shadow-sm hover:bg-[#047857] disabled:opacity-50"
           >
-            {submitting ? "Submitting…" : "Submit Pin"}
+            {submitting ? "Requesting Patrol Van…" : "Request Patrol Van"}
           </button>
         </section>
       )}

@@ -57,6 +57,7 @@ export const ShelterSchema = z.object({
   bedsTotal: z.number().int().min(0),
   bedsFree: z.number().int().min(0),
   openUntil: z.string().default(""),
+  tags: z.array(z.string()).default(["general"]),
 });
 export type Shelter = z.infer<typeof ShelterSchema>;
 
@@ -216,3 +217,45 @@ export const AgentStateSchema = z.object({
   proposals: z.array(AgentProposalSchema).default([]),
 });
 export type AgentState = z.infer<typeof AgentStateSchema>;
+
+export const ForecastZoneSchema = z.object({
+  hotspotId: z.string(),
+  name: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  kind: z.string(),
+  riskScore: z.number().int().min(0).max(100),
+  level: z.enum(["HIGH", "ELEVATED", "MODERATE"]),
+  activePins: z.number().int().min(0).default(0),
+});
+export type ForecastZone = z.infer<typeof ForecastZoneSchema>;
+
+export const ForecastResponseSchema = z.object({
+  generatedAt: z.string(),
+  weather: z.object({
+    tempC: z.number(),
+    minTempC: z.number().optional(),
+    windKmh: z.number(),
+    source: z.string(),
+  }),
+  recommendedStaging: ForecastZoneSchema.nullable().optional(),
+  hotZones: z.array(ForecastZoneSchema).default([]),
+  allZonesCount: z.number().int().default(40),
+});
+export type ForecastResponse = z.infer<typeof ForecastResponseSchema>;
+
+export const WhatIfResponseSchema = z.object({
+  question: z.string(),
+  scenario: z.string(),
+  answer: z.string(),
+  metricsDelta: z
+    .object({
+      unservedCount: z.number().int().optional(),
+      totalTravelMinutes: z.number().int().optional(),
+      deltaUnserved: z.number().int().optional(),
+      deltaTravelMinutes: z.number().int().optional(),
+    })
+    .default({}),
+  engine: z.string().default("what_if_simulator"),
+});
+export type WhatIfResponse = z.infer<typeof WhatIfResponseSchema>;

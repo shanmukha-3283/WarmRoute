@@ -4,12 +4,14 @@ import {
   BriefingResponseSchema,
   CreatePinInput,
   CreatePinInputSchema,
+  ForecastResponseSchema,
   ParseCard,
   ParseCardSchema,
   PinSchema,
   ShelterSchema,
   StateResponseSchema,
   VehicleSchema,
+  WhatIfResponseSchema,
 } from "./schemas";
 
 const DEFAULT_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
@@ -181,5 +183,29 @@ export async function decideAgentAction(
     `/agent/actions/${encodeURIComponent(proposalId)}`,
     { method: "POST", body: JSON.stringify({ decision }) },
     AgentStateSchema
+  );
+}
+
+export async function updateVehicleLocation(
+  vehicleId: string,
+  lat: number,
+  lng: number
+) {
+  return requestJson(
+    `/vehicles/${encodeURIComponent(vehicleId)}/location`,
+    { method: "POST", body: JSON.stringify({ lat, lng }) },
+    VehicleSchema.extend({ planVersion: z.number().int() })
+  );
+}
+
+export async function fetchForecast() {
+  return requestJson("/forecast", { method: "GET" }, ForecastResponseSchema);
+}
+
+export async function askDispatchAgent(question: string) {
+  return requestJson(
+    "/agent/ask",
+    { method: "POST", body: JSON.stringify({ question }) },
+    WhatIfResponseSchema
   );
 }
