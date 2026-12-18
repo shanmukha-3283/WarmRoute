@@ -4,23 +4,29 @@
 @layer base {
   :root {
     --wr-bg: #0b1220;
-    --wr-surface: #111b2e;
-    --wr-surface-2: #17233a;
+    --wr-rail: #0f1829;
+    --wr-control: #162238;
+    --wr-hairline: rgba(148, 163, 184, 0.16);
     --wr-ice: #7dd3fc;
     --wr-amber: #f59e0b;
     --wr-red: #f43f5e;
     --wr-green: #34d399;
-    font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   }
 
   h1, h2, h3, .font-display {
     font-family: "Space Grotesk", system-ui, sans-serif;
   }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .leaflet-container {
   background: #0b1220;
-  font-family: "IBM Plex Sans", system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
 .leaflet-container img,
@@ -31,14 +37,64 @@
   max-height: none !important;
 }
 
+/* Midnight-navy calibrated OSM basemap (zero API key required) */
+.wr-dark-basemap .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(196deg) brightness(0.84) contrast(1.08) saturate(0.38);
+}
+
+/* Dark operational Leaflet controls & popups */
+.leaflet-bar {
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.55) !important;
+}
+
+.leaflet-bar a {
+  background-color: #0f1829 !important;
+  color: #e2e8f0 !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16) !important;
+  width: 34px !important;
+  height: 34px !important;
+  line-height: 34px !important;
+}
+
+.leaflet-bar a:hover {
+  background-color: #162238 !important;
+  color: #7dd3fc !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(11, 18, 32, 0.78) !important;
+  color: #94a3b8 !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(6px);
+}
+
+.leaflet-control-attribution a {
+  color: #7dd3fc !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #0f1829 !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.75) !important;
+}
+
+.leaflet-popup-close-button {
+  color: #94a3b8 !important;
+}
+
 @keyframes wr-pulse {
   0%, 100% {
     transform: scale(1);
-    opacity: 0.95;
+    opacity: 0.96;
   }
   50% {
-    transform: scale(1.28);
-    opacity: 0.55;
+    transform: scale(1.22);
+    opacity: 0.65;
   }
 }
 
@@ -58,7 +114,7 @@
 }
 
 .wr-pin-pulse {
-  animation: wr-pulse 1.9s ease-in-out infinite;
+  animation: wr-pulse 2s ease-in-out infinite;
 }
 
 .wr-route-changed {

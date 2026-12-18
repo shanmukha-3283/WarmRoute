@@ -1,5 +1,5 @@
 import React from "react";
-import { Activity, Play, RotateCcw, Zap } from "lucide-react";
+import { Play, RotateCcw, Zap } from "lucide-react";
 import { FullState } from "../lib/schemas";
 
 interface CommandPanelProps {
@@ -10,11 +10,11 @@ interface CommandPanelProps {
   onReset: () => void;
 }
 
-const KIND_BADGE: Record<string, string> = {
-  assigned: "border-sky-300/30 bg-sky-400/10 text-sky-200",
-  reassigned: "border-amber-400/30 bg-amber-400/10 text-amber-200",
-  delayed: "border-amber-400/40 bg-amber-500/15 text-amber-200",
-  dropped: "border-rose-400/40 bg-rose-500/15 text-rose-200",
+const KIND_ACCENT: Record<string, string> = {
+  assigned: "border-l-[#7DD3FC] text-sky-200",
+  reassigned: "border-l-[#F59E0B] text-amber-200",
+  delayed: "border-l-[#F59E0B] text-amber-300",
+  dropped: "border-l-[#F43F5E] text-rose-300",
 };
 
 export const CommandPanel: React.FC<CommandPanelProps> = ({
@@ -25,93 +25,92 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
   onReset,
 }) => {
   const { plan, vehicles, shelters, pins } = state;
-  const openPinsCount = pins.filter(
+  const activePinsCount = pins.filter(
     (p) => p.status === "OPEN" || p.status === "ASSIGNED" || p.status === "PICKED_UP"
   ).length;
+  const totalFreeBeds = shelters.reduce((sum, s) => sum + s.bedsFree, 0);
+  const totalBeds = shelters.reduce((sum, s) => sum + s.bedsTotal, 0);
 
   return (
-    <aside className="flex h-full flex-col gap-4 overflow-y-auto border-l border-sky-300/15 bg-[#111B2E] p-4">
-      {/* Simulation Controls */}
-      <section aria-label="Simulation controls" className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-sm font-semibold text-slate-100">
-            Simulation Controls
+    <aside className="flex h-full flex-col divide-y divide-white/10 overflow-y-auto border-t border-white/10 bg-[#0F1829] lg:border-t-0 lg:border-l">
+      {/* Simulation Actions */}
+      <section aria-label="Simulation controls" className="px-4 py-3.5">
+        <div className="mb-2.5 flex items-baseline justify-between">
+          <h2 className="font-display text-xs font-semibold tracking-wide text-slate-300 uppercase">
+            Dispatch Simulator
           </h2>
-          <span className="text-xs text-slate-300">
-            {openPinsCount} active pins
+          <span className="font-mono-num text-xs text-slate-400">
+            {activePinsCount} active pins
           </span>
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-[1.2fr_1fr_auto] gap-2">
           <button
             type="button"
             disabled={busyAction !== null}
             onClick={onSurge}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-sky-300/30 bg-sky-300/15 px-2.5 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-300/25 focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-50"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-md bg-[#7DD3FC] px-3 text-xs font-semibold text-[#0B1220] transition-colors hover:bg-sky-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:opacity-50"
           >
-            <Zap className="h-4 w-4 shrink-0" />
-            {busyAction === "surge" ? "Surging..." : "Surge +6"}
+            <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {busyAction === "surge" ? "Surging…" : "Surge +6"}
           </button>
           <button
             type="button"
             disabled={busyAction !== null}
             onClick={onReplay}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-600 bg-[#17233A] px-2.5 py-2 text-xs font-semibold text-slate-100 transition hover:border-sky-300/40 focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-50"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-white/15 bg-[#162238] px-3 text-xs font-medium text-slate-100 transition-colors hover:border-sky-300/40 hover:bg-[#1c2b46] focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-50"
           >
-            <Play className="h-4 w-4 shrink-0" />
-            {busyAction === "replay" ? "Loading..." : "Replay night"}
+            <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {busyAction === "replay" ? "Loading…" : "Replay"}
           </button>
           <button
             type="button"
+            aria-label="Reset simulation"
             disabled={busyAction !== null}
             onClick={onReset}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 focus-visible:outline-2 focus-visible:outline-rose-400 disabled:opacity-50"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-md border border-white/10 bg-transparent px-3 text-xs font-medium text-slate-300 transition-colors hover:border-rose-400/40 hover:text-rose-200 focus-visible:outline-2 focus-visible:outline-rose-400 disabled:opacity-50"
           >
-            <RotateCcw className="h-4 w-4 shrink-0" />
-            {busyAction === "reset" ? "Resetting..." : "Reset"}
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {busyAction === "reset" ? "…" : "Reset"}
           </button>
         </div>
       </section>
 
-      {/* Solver Diagnostics */}
-      <section
-        aria-label="Solver diagnostics"
-        className="rounded-xl border border-sky-300/20 bg-[#0B1220]/70 p-3.5"
-      >
+      {/* Solver Telemetry Strip */}
+      <section aria-label="Solver diagnostics" className="px-4 py-3.5">
         <div className="mb-2.5 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-sky-200">
-            <Activity className="h-4 w-4" />
+          <h2 className="font-display text-xs font-semibold tracking-wide text-slate-300 uppercase">
             OR-Tools Solver
           </h2>
-          <span className="rounded bg-sky-300/15 px-2 py-0.5 text-xs font-semibold text-sky-200">
-            Plan v{state.planVersion}
+          <span className="font-mono-num text-xs font-medium text-sky-300">
+            v{state.planVersion}
           </span>
         </div>
-        <dl className="grid grid-cols-2 gap-2.5 text-xs">
-          <div className="rounded-lg bg-[#111B2E] p-2">
-            <dt className="text-slate-400">Solve time</dt>
-            <dd className="mt-0.5 font-display text-base font-semibold text-slate-100">
+        <dl className="grid grid-cols-2 border border-white/10 bg-[#0B1220]/60">
+          <div className="border-r border-b border-white/10 px-3 py-2">
+            <dt className="text-[11px] text-slate-400">Solve time</dt>
+            <dd className="font-mono-num mt-0.5 text-sm font-semibold text-slate-100">
               {plan.metrics.solveMs} ms
             </dd>
           </div>
-          <div className="rounded-lg bg-[#111B2E] p-2">
-            <dt className="text-slate-400">Objective</dt>
-            <dd className="mt-0.5 font-display text-base font-semibold text-slate-100">
+          <div className="border-b border-white/10 px-3 py-2">
+            <dt className="text-[11px] text-slate-400">Objective</dt>
+            <dd className="font-mono-num mt-0.5 text-sm font-semibold text-slate-100">
               {plan.metrics.objective.toLocaleString()}
             </dd>
           </div>
-          <div className="rounded-lg bg-[#111B2E] p-2">
-            <dt className="text-slate-400">Unserved pins</dt>
+          <div className="border-r border-white/10 px-3 py-2">
+            <dt className="text-[11px] text-slate-400">Unserved</dt>
             <dd
-              className={`mt-0.5 font-display text-base font-semibold ${
-                plan.metrics.unservedCount > 0 ? "text-rose-300" : "text-emerald-300"
+              className={`font-mono-num mt-0.5 text-sm font-semibold ${
+                plan.metrics.unservedCount > 0 ? "text-rose-400" : "text-emerald-300"
               }`}
             >
-              {plan.metrics.unservedCount}
+              {plan.metrics.unservedCount} pins
             </dd>
           </div>
-          <div className="rounded-lg bg-[#111B2E] p-2">
-            <dt className="text-slate-400">Route churn</dt>
-            <dd className="mt-0.5 font-display text-base font-semibold text-slate-100">
+          <div className="px-3 py-2">
+            <dt className="text-[11px] text-slate-400">Route churn</dt>
+            <dd className="font-mono-num mt-0.5 text-sm font-semibold text-slate-100">
               {plan.metrics.routeChurn} vans
             </dd>
           </div>
@@ -119,30 +118,52 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
       </section>
 
       {/* Shelters & Fleet */}
-      <section aria-label="Shelters and vehicles" className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-xl border border-slate-700/60 bg-[#0B1220]/50 p-3">
-          <h3 className="mb-2 text-xs font-semibold text-slate-300">Shelters</h3>
+      <section aria-label="Shelters and vehicles" className="grid grid-cols-2 divide-x divide-white/10">
+        <div className="px-4 py-3">
+          <div className="mb-2 flex items-baseline justify-between">
+            <h3 className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+              Shelters
+            </h3>
+            <span className="font-mono-num text-[11px] text-emerald-300">
+              {totalFreeBeds}/{totalBeds}
+            </span>
+          </div>
           <ul className="space-y-1.5 text-xs">
-            {shelters.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-2">
-                <span className="truncate text-slate-200">{s.id}</span>
-                <span className="font-medium text-emerald-300">
-                  {s.bedsFree}/{s.bedsTotal}
-                </span>
-              </li>
-            ))}
+            {shelters.map((s) => {
+              const pct = s.bedsTotal > 0 ? (s.bedsFree / s.bedsTotal) * 100 : 0;
+              return (
+                <li key={s.id} className="space-y-0.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-200">{s.id}</span>
+                    <span className="font-mono-num text-[11px] text-slate-300">
+                      {s.bedsFree}/{s.bedsTotal}
+                    </span>
+                  </div>
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full bg-[#34D399]"
+                      style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                    />
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </div>
-        <div className="rounded-xl border border-slate-700/60 bg-[#0B1220]/50 p-3">
-          <h3 className="mb-2 text-xs font-semibold text-slate-300">Fleet</h3>
-          <ul className="space-y-1.5 text-xs">
+        <div className="px-4 py-3">
+          <h3 className="mb-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+            Fleet
+          </h3>
+          <ul className="space-y-2 text-xs">
             {vehicles.map((v) => {
               const r = plan.routes.find((rt) => rt.vehicleId === v.id);
               const stopsCount = r?.stops.length ?? 0;
               return (
                 <li key={v.id} className="flex items-center justify-between gap-2">
                   <span className="truncate text-slate-200">{v.name}</span>
-                  <span className="font-medium text-sky-200">{stopsCount} stops</span>
+                  <span className="font-mono-num text-[11px] text-sky-300">
+                    {stopsCount} st
+                  </span>
                 </li>
               );
             })}
@@ -150,32 +171,28 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
         </div>
       </section>
 
-      {/* Explainable Re-plans */}
-      <section aria-label="Explainable re-plan timeline" className="flex-1 space-y-2">
-        <h2 className="font-display text-sm font-semibold text-slate-100">
-          Re-plan Explanations
+      {/* Explainable Re-plan Log */}
+      <section aria-label="Explainable re-plan timeline" className="flex-1 px-4 py-3.5">
+        <h2 className="mb-2.5 font-display text-xs font-semibold tracking-wide text-slate-300 uppercase">
+          Re-plan Log
         </h2>
         {plan.explanations.length === 0 ? (
-          <p className="rounded-lg border border-slate-700/60 bg-[#0B1220]/40 p-3 text-xs text-slate-300">
-            No route changes yet. Trigger Surge or submit a volunteer report to see live re-plan explanations.
+          <p className="text-xs leading-relaxed text-slate-400">
+            Waiting for dispatch activity. Trigger Surge or log a volunteer report to inspect solver route explanations.
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {plan.explanations.map((exp, idx) => (
               <li
                 key={`${exp.pinId}-${idx}`}
-                className="rounded-lg border border-slate-700/60 bg-[#0B1220]/60 p-2.5 text-xs"
+                className={`border-l-2 bg-[#0B1220]/45 py-1.5 pr-2 pl-2.5 text-xs ${
+                  KIND_ACCENT[exp.kind] ?? KIND_ACCENT.assigned
+                }`}
               >
-                <div className="mb-1 flex items-center justify-between">
-                  <span
-                    className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold capitalize ${
-                      KIND_BADGE[exp.kind] ?? KIND_BADGE.assigned
-                    }`}
-                  >
-                    {exp.kind}
-                  </span>
-                </div>
-                <p className="leading-relaxed text-slate-200">{exp.text}</p>
+                <span className="font-mono-num block text-[10px] font-semibold uppercase">
+                  {exp.kind}
+                </span>
+                <p className="mt-0.5 leading-snug text-slate-200">{exp.text}</p>
               </li>
             ))}
           </ul>

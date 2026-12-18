@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapIcon, MessageSquarePlus, RefreshCw, Truck } from "lucide-react";
+import { z } from "zod";
 import hotspotsRaw from "./data/hotspots.json";
 import { CommandPanel } from "./components/CommandPanel";
 import { DriverView } from "./components/DriverView";
@@ -12,7 +13,6 @@ import {
   triggerSurge,
 } from "./lib/api";
 import { FullState, Hotspot, HotspotSchema } from "./lib/schemas";
-import { z } from "zod";
 
 type TabId = "command" | "report" | "driver";
 
@@ -61,7 +61,6 @@ export const App: React.FC = () => {
       setErrorMsg(null);
       if ("unchanged" in res) return;
 
-      // Detect which vehicles changed stops so MapView flashes those segments
       const nextSig: Record<string, string> = {};
       const changed = new Set<string>();
       for (const r of res.plan.routes) {
@@ -113,24 +112,24 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B1220] text-[#E6EEF8]">
-      {/* Top Operational Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-sky-300/15 bg-[#0B1220] px-4 py-2.5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-300/40 bg-sky-300/15 font-display text-sm font-bold text-sky-200">
-            WR
-          </div>
-          <div>
-            <h1 className="font-display text-base font-bold leading-tight text-slate-100">
-              WarmRoute
-            </h1>
-            <p className="text-[11px] text-slate-300">
-              Delhi Cold-Wave Dispatch · Plan v{state.planVersion}
-            </p>
-          </div>
+    <div className="flex min-h-screen flex-col bg-[#0B1220] text-[#F1F5F9]">
+      {/* Architectural Night-Ops Header */}
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 bg-[#0B1220] px-4 py-2">
+        <div className="flex items-baseline gap-3">
+          <h1 className="font-display text-base font-bold tracking-tight text-slate-50">
+            WarmRoute
+          </h1>
+          <span className="flex items-center gap-1.5 text-xs text-slate-400">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+            Delhi Night Ops ·{" "}
+            <span className="font-mono-num text-sky-300">v{state.planVersion}</span>
+          </span>
         </div>
 
-        <nav aria-label="Primary views" className="flex items-center gap-1.5">
+        <nav
+          aria-label="Primary views"
+          className="inline-flex rounded-md border border-white/10 bg-[#0F1829] p-0.5"
+        >
           {(
             [
               { id: "command", label: "Command", icon: MapIcon },
@@ -145,13 +144,13 @@ export const App: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-sky-300 ${
+                className={`flex min-h-[38px] items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-sky-300 ${
                   active
-                    ? "border-sky-300/50 bg-sky-300/20 text-sky-100"
-                    : "border-slate-700/70 bg-[#111B2E] text-slate-300 hover:text-slate-100"
+                    ? "bg-[#162238] text-sky-200"
+                    : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {item.label}
               </button>
             );
@@ -170,7 +169,7 @@ export const App: React.FC = () => {
             onClick={() => void pollOnce(true)}
             className="flex min-h-[36px] items-center gap-1 rounded border border-rose-300/40 px-2.5 font-semibold hover:bg-rose-500/20"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Retry
           </button>
         </div>
@@ -178,7 +177,7 @@ export const App: React.FC = () => {
 
       <main className="flex-1">
         {tab === "command" && (
-          <div className="grid min-h-[540px] grid-cols-1 lg:h-[calc(100vh-108px)] lg:grid-cols-[1fr_380px]">
+          <div className="grid min-h-[540px] grid-cols-1 lg:h-[calc(100vh-88px)] lg:grid-cols-[1fr_360px]">
             <MapView
               state={state}
               hotspotsById={hotspotsById}
@@ -212,7 +211,7 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <footer className="border-t border-sky-300/10 bg-[#0B1220] px-4 py-2 text-center text-xs text-slate-300">
+      <footer className="border-t border-white/10 bg-[#0B1220] px-4 py-2 text-center text-[11px] text-slate-400">
         Decision support only. For emergencies call 112. Synthetic demonstration data only.
       </footer>
     </div>

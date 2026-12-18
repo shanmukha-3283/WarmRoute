@@ -58,24 +58,26 @@ export const DriverView: React.FC<DriverViewProps> = ({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4">
-      <section className="rounded-2xl border border-sky-300/20 bg-[#111B2E] p-4 space-y-3">
+    <div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-white/10 border-x border-white/10 bg-[#0F1829]">
+      <section className="space-y-3 p-5 sm:p-6">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-slate-100">
-            <Truck className="h-5 w-5 text-sky-300" />
+            <Truck className="h-5 w-5 text-sky-300" aria-hidden="true" />
             Driver Next-Stop List
           </h2>
-          <span className="text-xs text-slate-300">Plan v{state.planVersion}</span>
+          <span className="font-mono-num text-xs text-sky-300">
+            Plan v{state.planVersion}
+          </span>
         </div>
 
-        <label htmlFor="driver-vehicle" className="block text-xs text-slate-300">
-          Select Vehicle
+        <label htmlFor="driver-vehicle" className="block text-xs text-slate-400">
+          Active Van
         </label>
         <select
           id="driver-vehicle"
           value={vehicle?.id ?? ""}
           onChange={(e) => setSelectedVehicleId(e.target.value)}
-          className="min-h-[44px] w-full rounded-xl border border-slate-600 bg-[#0B1220] px-3 text-sm text-slate-100"
+          className="min-h-[44px] w-full rounded-md border border-white/15 bg-[#0B1220] px-3 text-sm text-slate-100"
         >
           {state.vehicles.map((v) => (
             <option key={v.id} value={v.id}>
@@ -92,10 +94,10 @@ export const DriverView: React.FC<DriverViewProps> = ({
                 type="button"
                 disabled={busyKey !== null}
                 onClick={() => handleVehicleStatus(st)}
-                className={`min-h-[44px] rounded-xl border text-xs font-semibold ${
+                className={`min-h-[44px] rounded-md border text-xs font-semibold ${
                   vehicle.status === st
                     ? "border-sky-300 bg-sky-300/20 text-sky-100"
-                    : "border-slate-700 bg-[#0B1220] text-slate-300"
+                    : "border-white/10 bg-[#0B1220] text-slate-300"
                 }`}
               >
                 {st}
@@ -108,15 +110,15 @@ export const DriverView: React.FC<DriverViewProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-400/40 bg-rose-500/15 p-3 text-sm text-rose-200"
+          className="border-l-4 border-l-rose-400 bg-rose-500/10 p-4 text-sm text-rose-200"
         >
           {errorMsg}
         </div>
       )}
 
-      <section className="space-y-3">
+      <section className="divide-y divide-white/10">
         {!route || route.stops.length === 0 ? (
-          <div className="rounded-2xl border border-slate-700 bg-[#111B2E] p-6 text-center text-sm text-slate-300">
+          <div className="p-8 text-center text-sm text-slate-400">
             No stops assigned to {vehicle?.name ?? "this van"} yet.
           </div>
         ) : (
@@ -138,43 +140,43 @@ export const DriverView: React.FC<DriverViewProps> = ({
             return (
               <div
                 key={`${stop.type}-${stop.pinId}-${idx}`}
-                className="rounded-2xl border border-slate-700/80 bg-[#111B2E] p-4"
+                className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="mb-2 flex items-center justify-between text-xs">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 font-semibold uppercase ${
-                      stop.type === "pickup"
-                        ? "bg-amber-500/20 text-amber-200"
-                        : "bg-emerald-500/20 text-emerald-200"
-                    }`}
-                  >
-                    Stop {idx + 1} · {stop.type}
-                  </span>
-                  <span className="font-medium text-sky-200">
-                    ETA +{stop.etaMinutes} min · Load after: {stop.loadAfter}
-                  </span>
-                </div>
-                <p className="font-display text-base font-semibold text-slate-100">
-                  {locationName}
-                </p>
-                {pin && (
-                  <p className="mt-1 text-xs text-slate-300">
-                    Headcount: {pin.headcount} · Urgency {pin.urgency}/3
-                    {pin.needs.length > 0 ? ` · Needs: ${pin.needs.join(", ")}` : ""}
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span
+                      className={`font-mono-num font-semibold uppercase ${
+                        stop.type === "pickup" ? "text-amber-300" : "text-emerald-300"
+                      }`}
+                    >
+                      #{idx + 1} {stop.type}
+                    </span>
+                    <span className="font-mono-num text-slate-400">
+                      ETA +{stop.etaMinutes}m · Load {stop.loadAfter}
+                    </span>
+                  </div>
+                  <p className="font-display text-base font-semibold text-slate-100">
+                    {locationName}
                   </p>
-                )}
+                  {pin && (
+                    <p className="text-xs text-slate-400">
+                      {pin.headcount} people · Urgency {pin.urgency}/3
+                      {pin.needs.length > 0 ? ` · ${pin.needs.join(", ")}` : ""}
+                    </p>
+                  )}
+                </div>
 
                 <button
                   type="button"
                   disabled={busyKey !== null || alreadyDone}
                   onClick={() => handleStopAction(stop.pinId, actionStatus)}
-                  className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition ${
+                  className={`flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md px-4 text-xs font-semibold transition-colors ${
                     alreadyDone
                       ? "border border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
-                      : "bg-[#7DD3FC] text-[#0B1220] hover:bg-sky-300"
+                      : "bg-[#7DD3FC] text-[#0B1220] hover:bg-sky-200"
                   }`}
                 >
-                  <Check className="h-4 w-4" />
+                  <Check className="h-4 w-4" aria-hidden="true" />
                   {alreadyDone ? `${actionLabel} done` : actionLabel}
                 </button>
               </div>

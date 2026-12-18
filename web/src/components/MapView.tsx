@@ -13,13 +13,13 @@ const DELHI_CENTER: [number, number] = [28.6358, 77.2245];
 const ROUTE_COLORS: Record<string, string> = {
   V1: "#7DD3FC",
   V2: "#38BDF8",
-  V3: "#A78BFA",
+  V3: "#C084FC",
   V4: "#2DD4BF",
-  V5: "#F472B6",
+  V5: "#FB7185",
 };
 
 function createPinIcon(pin: Pin, isUnserved: boolean): L.DivIcon {
-  const size = Math.min(38, 20 + pin.headcount * 2);
+  const size = Math.min(38, 22 + pin.headcount * 2);
   const half = size / 2;
   const color =
     pin.urgency === 3 ? "#F43F5E" : pin.urgency === 2 ? "#F59E0B" : "#34D399";
@@ -30,21 +30,22 @@ function createPinIcon(pin: Pin, isUnserved: boolean): L.DivIcon {
 
   let shapeSvg = "";
   if (pin.urgency === 1) {
-    shapeSvg = `<circle cx="${half}" cy="${half}" r="${half - 4}" fill="${color}" fill-opacity="0.9" stroke="#0B1220" stroke-width="2"/>`;
+    shapeSvg = `<circle cx="${half}" cy="${half}" r="${half - 4}" fill="${color}" stroke="#0B1220" stroke-width="2"/>`;
   } else if (pin.urgency === 2) {
-    shapeSvg = `<polygon points="${half},3 ${size - 3},${size - 4} 3,${size - 4}" fill="${color}" fill-opacity="0.92" stroke="#0B1220" stroke-width="2"/>`;
+    shapeSvg = `<polygon points="${half},3 ${size - 3},${size - 4} 3,${size - 4}" fill="${color}" stroke="#0B1220" stroke-width="2"/>`;
   } else {
     const pad = 4;
-    shapeSvg = `<rect x="${pad}" y="${pad}" width="${size - pad * 2}" height="${size - pad * 2}" rx="2" fill="${color}" fill-opacity="0.95" stroke="#0B1220" stroke-width="2"/>`;
+    shapeSvg = `<rect x="${pad}" y="${pad}" width="${size - pad * 2}" height="${size - pad * 2}" rx="2.5" fill="${color}" stroke="#0B1220" stroke-width="2"/>`;
   }
 
+  const labelY = pin.urgency === 2 ? "62%" : "53%";
   const html = `
-    <div class="${pulseClass}" style="width:${size}px;height:${size}px;position:relative;display:flex;align-items:center;justify-content:center;">
+    <div class="${pulseClass}" style="width:${size}px;height:${size}px;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75));">
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
         ${ring}
         ${shapeSvg}
+        <text x="50%" y="${labelY}" text-anchor="middle" dominant-baseline="central" fill="#0B1220" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">${pin.headcount}</text>
       </svg>
-      <span style="position:absolute;font-size:10px;font-weight:700;color:#0B1220;line-height:1;">${pin.headcount}</span>
     </div>
   `;
   return L.divIcon({
@@ -57,43 +58,52 @@ function createPinIcon(pin: Pin, isUnserved: boolean): L.DivIcon {
 
 function createShelterIcon(shelter: Shelter): L.DivIcon {
   const total = Math.max(1, shelter.bedsTotal);
-  const used = Math.max(0, total - shelter.bedsFree);
-  const ratio = Math.min(1, used / total);
+  const freeRatio = Math.min(1, Math.max(0, shelter.bedsFree / total));
   const r = 14;
   const circ = 2 * Math.PI * r;
-  const dash = (ratio * circ).toFixed(1);
-  const ringColor = ratio > 0.85 ? "#F59E0B" : "#34D399";
+  const dash = (freeRatio * circ).toFixed(1);
+  const ringColor = freeRatio <= 0.2 ? "#F59E0B" : "#34D399";
 
   const html = `
-    <div style="width:36px;height:36px;position:relative;display:flex;align-items:center;justify-content:center;">
-      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-        <circle cx="18" cy="18" r="${r}" fill="#0B1220" fill-opacity="0.92" stroke="#243554" stroke-width="4"/>
-        <circle cx="18" cy="18" r="${r}" fill="none" stroke="${ringColor}" stroke-width="4"
-          stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 18 18)"/>
+    <div style="width:38px;height:38px;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.75));">
+      <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+        <circle cx="19" cy="19" r="${r}" fill="#0B1220" stroke="#334155" stroke-width="3.5"/>
+        <circle cx="19" cy="19" r="${r}" fill="none" stroke="${ringColor}" stroke-width="3.5"
+          stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 19 19)"/>
+        <text x="19" y="19.5" text-anchor="middle" dominant-baseline="central" fill="#F8FAFC" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">${shelter.bedsFree}</text>
       </svg>
-      <span style="position:absolute;font-size:9px;font-weight:700;color:#E6EEF8;">${shelter.bedsFree}</span>
     </div>
   `;
   return L.divIcon({
     html,
     className: "wr-shelter-marker",
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    iconSize: [38, 38],
+    iconAnchor: [19, 19],
   });
 }
 
 function createVehicleIcon(vehicle: Vehicle): L.DivIcon {
-  const color = vehicle.status === "OFFLINE" ? "#64748B" : ROUTE_COLORS[vehicle.id] ?? "#7DD3FC";
+  const color =
+    vehicle.status === "OFFLINE"
+      ? "#64748B"
+      : ROUTE_COLORS[vehicle.id] ?? "#7DD3FC";
+  const dot =
+    vehicle.status === "EN_ROUTE"
+      ? "#34D399"
+      : vehicle.status === "IDLE"
+      ? color
+      : "#64748B";
   const html = `
-    <div style="background:#0B1220;border:2px solid ${color};color:${color};border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.5);">
+    <div style="display:inline-flex;align-items:center;gap:5px;background:#0F1829;border:1.5px solid ${color};color:#F1F5F9;border-radius:6px;padding:2px 7px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 4px 12px rgba(2,6,23,0.75);">
+      <span style="width:6px;height:6px;border-radius:9999px;background:${dot};display:inline-block;"></span>
       ${vehicle.id}
     </div>
   `;
   return L.divIcon({
     html,
     className: "wr-vehicle-marker",
-    iconSize: [34, 22],
-    iconAnchor: [17, 11],
+    iconSize: [44, 22],
+    iconAnchor: [22, 11],
   });
 }
 
@@ -151,7 +161,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     }, [state.plan.routes, vehiclesById, hotspotsById, sheltersById, changedVehicleIds]);
 
     return (
-      <div className="relative h-[55vh] min-h-[420px] w-full overflow-hidden bg-[#0B1220] lg:h-full">
+      <div className="wr-dark-basemap relative h-[55vh] min-h-[420px] w-full overflow-hidden bg-[#0B1220] lg:h-full">
         <MapContainer
           center={DELHI_CENTER}
           zoom={12}
@@ -160,21 +170,30 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           zoomControl={true}
         >
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>'
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
           {routeLines.map((line) => (
-            <Polyline
-              key={`${line.vehicleId}-${line.changed ? "flash" : "steady"}`}
-              positions={line.points}
-              pathOptions={{
-                color: line.color,
-                weight: line.changed ? 5 : 3,
-                opacity: 0.9,
-                className: line.changed ? "wr-route-changed" : undefined,
-              }}
-            />
+            <React.Fragment key={`${line.vehicleId}-${line.changed ? "flash" : "steady"}`}>
+              <Polyline
+                positions={line.points}
+                pathOptions={{
+                  color: "#0B1220",
+                  weight: 6,
+                  opacity: 0.75,
+                }}
+              />
+              <Polyline
+                positions={line.points}
+                pathOptions={{
+                  color: line.color,
+                  weight: line.changed ? 4.5 : 2.75,
+                  opacity: 0.95,
+                  className: line.changed ? "wr-route-changed" : undefined,
+                }}
+              />
+            </React.Fragment>
           ))}
 
           {state.shelters.map((shelter) => (
@@ -184,10 +203,10 @@ export const MapView: React.FC<MapViewProps> = React.memo(
               icon={createShelterIcon(shelter)}
             >
               <Popup>
-                <div className="text-xs text-slate-900">
-                  <p className="font-semibold">{shelter.name}</p>
-                  <p>
-                    Beds free: {shelter.bedsFree} / {shelter.bedsTotal}
+                <div className="space-y-0.5 text-xs text-slate-100">
+                  <p className="font-display font-semibold">{shelter.name}</p>
+                  <p className="font-mono-num text-emerald-300">
+                    {shelter.bedsFree} / {shelter.bedsTotal} beds free
                   </p>
                 </div>
               </Popup>
@@ -203,20 +222,20 @@ export const MapView: React.FC<MapViewProps> = React.memo(
                 key={pin.id}
                 position={[hs.lat, hs.lng]}
                 icon={createPinIcon(pin, isUnserved)}
+                zIndexOffset={300}
               >
                 <Popup>
-                  <div className="text-xs text-slate-900 space-y-1">
-                    <p className="font-semibold">{hs.name}</p>
-                    <p>
-                      People: {pin.headcount} | Urgency: {pin.urgency}/3 |{" "}
-                      {pin.status}
+                  <div className="space-y-1 text-xs text-slate-100">
+                    <p className="font-display font-semibold">{hs.name}</p>
+                    <p className="text-slate-300">
+                      {pin.headcount} people · Urgency {pin.urgency}/3 · {pin.status}
                     </p>
                     {pin.needs.length > 0 && (
-                      <p>Needs: {pin.needs.join(", ")}</p>
+                      <p className="text-sky-200">Needs: {pin.needs.join(", ")}</p>
                     )}
                     {isUnserved && (
-                      <p className="font-semibold text-rose-600">
-                        Currently unserved (capacity/beds)
+                      <p className="font-semibold text-rose-400">
+                        Unserved (capacity / beds)
                       </p>
                     )}
                   </div>
@@ -230,15 +249,15 @@ export const MapView: React.FC<MapViewProps> = React.memo(
               key={veh.id}
               position={[veh.lat, veh.lng]}
               icon={createVehicleIcon(veh)}
+              zIndexOffset={500}
             >
               <Popup>
-                <div className="text-xs text-slate-900">
-                  <p className="font-semibold">
+                <div className="space-y-0.5 text-xs text-slate-100">
+                  <p className="font-display font-semibold">
                     {veh.name} ({veh.id})
                   </p>
-                  <p>
-                    Status: {veh.status} | Capacity: {veh.capacity} | Onboard:{" "}
-                    {veh.onboard.length}
+                  <p className="text-slate-300">
+                    {veh.status} · Capacity {veh.capacity} · Onboard {veh.onboard.length}
                   </p>
                 </div>
               </Popup>
@@ -246,28 +265,26 @@ export const MapView: React.FC<MapViewProps> = React.memo(
           ))}
         </MapContainer>
 
-        {/* Accessible Shape + Color Legend */}
+        {/* Minimal Floating Map Key */}
         <div
           aria-label="Map legend"
-          className="pointer-events-auto absolute bottom-3 left-3 z-[400] flex flex-wrap items-center gap-3 rounded-lg border border-sky-300/20 bg-[#0B1220]/90 px-3 py-2 text-xs text-slate-200 backdrop-blur"
+          className="pointer-events-auto absolute bottom-3 left-3 z-[400] flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md border border-white/15 bg-[#0B1220]/90 px-3 py-1.5 text-[11px] text-slate-200 backdrop-blur-md"
         >
           <span className="flex items-center gap-1.5">
-            <span className="inline-block h-3 w-3 rounded-xs bg-[#F43F5E]" />
-            Square: Critical (3)
+            <span className="inline-block h-2.5 w-2.5 rounded-[2px] bg-[#F43F5E]" />
+            Critical (3)
           </span>
           <span className="flex items-center gap-1.5">
-            <span
-              className="inline-block h-0 w-0 border-x-[6px] border-b-[11px] border-x-transparent border-b-[#F59E0B]"
-            />
-            Triangle: Urgent (2)
+            <span className="inline-block h-0 w-0 border-x-[5px] border-b-[9px] border-x-transparent border-b-[#F59E0B]" />
+            Urgent (2)
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="inline-block h-3 w-3 rounded-full bg-[#34D399]" />
-            Circle: Safe/Low (1)
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#34D399]" />
+            Low (1)
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="inline-block h-3 w-3 rounded-full border-2 border-[#34D399]" />
-            Ring: Shelter beds
+            <span className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#34D399]" />
+            Shelter beds
           </span>
         </div>
       </div>
