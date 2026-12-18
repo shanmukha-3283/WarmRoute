@@ -50,6 +50,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
       const card = await parseReportMessage(message);
       setParseCard(card);
       if (card.status === "fallback") {
+        if (card.candidates[0]?.hotspotId) {
+          setHotspotId(card.candidates[0].hotspotId);
+        }
         setShowManual(true);
       } else {
         if (card.report.hotspot_id) {
@@ -329,6 +332,36 @@ export const ReportView: React.FC<ReportViewProps> = ({
           <h3 className="font-display text-base font-semibold text-slate-100">
             Manual Pin Form
           </h3>
+
+          {parseCard?.status === "fallback" && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="space-y-2 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3 text-xs text-amber-100"
+            >
+              <p>
+                Bedrock parser unavailable — pre-selected the closest matching hotspot below. Verify details and tap Submit Pin.
+              </p>
+              {parseCard.candidates.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {parseCard.candidates.map((c) => (
+                    <button
+                      key={c.hotspotId}
+                      type="button"
+                      onClick={() => setHotspotId(c.hotspotId)}
+                      className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-medium ${
+                        hotspotId === c.hotspotId
+                          ? "border-sky-300 bg-sky-300/20 text-sky-100"
+                          : "border-slate-600 bg-[#0B1220] text-slate-200"
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <label htmlFor="manual-hotspot" className="mb-1 block text-xs text-slate-300">
