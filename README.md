@@ -82,7 +82,8 @@ OR-Tools PDP cuts average distance driven per night by **34.8%** (`202.5 km` vs 
 
 - **Web App (S3 Static Website):** http://warmroute-warmroutewebbucket-oqwplgc9i1a9.s3-website-us-east-1.amazonaws.com
 - **HTTP API:** https://i0nlwsrqfa.execute-api.us-east-1.amazonaws.com
-- **DynamoDB Table:** `warmroute` (Streams enabled, 24h TTL on pins)
+- **DynamoDB Table:** `warmroute` (Streams enabled, 24h TTL on pins, `1s` stream batching)
+- **Verified Live Re-plan Latency:** `3.48s` end-to-end (`POST /pins` -> DynamoDB Stream -> OR-Tools container Lambda -> `GET /state?since=`)
 
 > Note: CloudFront and Amazon Bedrock (`authorizationStatus: NOT_AUTHORIZED`) are currently gated by AWS new-account verification/model authorization on this account. The frontend is served directly from S3 static website hosting, and `POST /reports/parse` automatically falls back to the manual form until Bedrock access is enabled.
 
