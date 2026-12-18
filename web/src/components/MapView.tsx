@@ -151,10 +151,11 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     }, [state.plan.routes, vehiclesById, hotspotsById, sheltersById, changedVehicleIds]);
 
     return (
-      <div className="relative h-full w-full overflow-hidden bg-[#0B1220]">
+      <div className="relative h-[55vh] min-h-[420px] w-full overflow-hidden bg-[#0B1220] lg:h-full">
         <MapContainer
           center={DELHI_CENTER}
           zoom={12}
+          style={{ height: "100%", width: "100%" }}
           className="h-full w-full"
           zoomControl={true}
         >

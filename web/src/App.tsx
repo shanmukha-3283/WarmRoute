@@ -178,7 +178,7 @@ export const App: React.FC = () => {
 
       <main className="flex-1">
         {tab === "command" && (
-          <div className="grid h-[calc(100vh-108px)] min-h-[540px] grid-cols-1 lg:grid-cols-[1fr_380px]">
+          <div className="grid min-h-[540px] grid-cols-1 lg:h-[calc(100vh-108px)] lg:grid-cols-[1fr_380px]">
             <MapView
               state={state}
               hotspotsById={hotspotsById}

@@ -12,10 +12,17 @@ import {
 const DEFAULT_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
 export function getApiBaseUrl(): string {
-  const override =
-    typeof window !== "undefined" ? window.localStorage.getItem("warmroute_api_url") : null;
-  const raw = (override || DEFAULT_BASE).trim();
-  return raw.replace(/\/+$/, "");
+  if (typeof window !== "undefined") {
+    const paramApi = new URLSearchParams(window.location.search).get("api");
+    if (paramApi) {
+      window.localStorage.setItem("warmroute_api_url", paramApi);
+    }
+    const override = window.localStorage.getItem("warmroute_api_url");
+    if (override && override.trim()) {
+      return override.trim().replace(/\/+$/, "");
+    }
+  }
+  return DEFAULT_BASE.trim().replace(/\/+$/, "");
 }
 
 async function requestJson<S extends z.ZodTypeAny>(

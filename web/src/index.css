@@ -23,6 +23,14 @@
   font-family: "IBM Plex Sans", system-ui, sans-serif;
 }
 
+.leaflet-container img,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  max-width: none !important;
+  max-height: none !important;
+}
+
 @keyframes wr-pulse {
   0%, 100% {
     transform: scale(1);
