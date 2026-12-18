@@ -1,0 +1,280 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: WarmRoute - Cold-wave dispatch and shelter-routing decision support
+
+Parameters:
+  CityId:
+    Type: String
+    Default: delhi
+  BedrockRegion:
+    Type: String
+    Default: us-east-1
+  BedrockModelId:
+    Type: String
+    Default: us.amazon.nova-lite-v1:0
+  EnableSim:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+  EnableSolverReservedConcurrency:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Set true on accounts with >10 Lambda concurrent executions limit
+
+Conditions:
+  UseReservedConcurrency: !Equals [!Ref EnableSolverReservedConcurrency, 'true']
+
+Globals:
+  Function:
+    Timeout: 15
+    MemorySize: 256
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref WarmRouteTable
+        DATA_BUCKET: !Ref WarmRouteDataBucket
+        CITY_ID: !Ref CityId
+        BEDROCK_REGION: !Ref BedrockRegion
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        ENABLE_SIM: !Ref EnableSim
+
+Resources:
+  WarmRouteTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: warmroute
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  WarmRouteDataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  WarmRouteWebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: index.html
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+  WarmRouteWebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WarmRouteWebBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowPublicWebsiteRead
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub '${WarmRouteWebBucket.Arn}/*'
+
+  WarmRouteApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+
+  StateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.state.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        GetState:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /state
+            Method: GET
+
+  PinsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.pins.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        CreatePin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /pins
+            Method: POST
+        UpdatePin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /pins/{id}
+            Method: PATCH
+
+  VehiclesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.vehicles.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        UpdateVehicleStatus:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /vehicles/{id}/status
+            Method: POST
+
+  ParseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.parse.handler
+      Timeout: 15
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub 'arn:aws:bedrock:${BedrockRegion}::foundation-model/*'
+                - !Sub 'arn:aws:bedrock:${BedrockRegion}:${AWS::AccountId}:inference-profile/*'
+      Events:
+        ParseReport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /reports/parse
+            Method: POST
+
+  SimFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.sim.handler
+      Timeout: 20
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        SimSurge:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /sim/surge
+            Method: POST
+        SimReplay:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /sim/replay
+            Method: POST
+        SimReset:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /sim/reset
+            Method: POST
+
+  SolverFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Timeout: 30
+      MemorySize: 1024
+      ReservedConcurrentExecutions: !If [UseReservedConcurrency, 1, !Ref 'AWS::NoValue']
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        CityStream:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt WarmRouteTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 25
+            MaximumBatchingWindowInSeconds: 2
+            ParallelizationFactor: 1
+            FilterCriteria:
+              Filters:
+                - Pattern: '{"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"PIN#"}]}}}}'
+                - Pattern: '{"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"VEH#"}]}}}}'
+                - Pattern: '{"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"SHELTER#"}]}}}}'
+    Metadata:
+      Dockerfile: solver/Dockerfile
+      DockerContext: ..
+
+Outputs:
+  ApiUrl:
+    Description: WarmRoute HTTP API endpoint
+    Value: !Sub 'https://${WarmRouteApi}.execute-api.${AWS::Region}.amazonaws.com'
+  TableName:
+    Description: DynamoDB table name
+    Value: !Ref WarmRouteTable
+  DataBucketName:
+    Description: S3 static data bucket
+    Value: !Ref WarmRouteDataBucket
+  WebBucketName:
+    Description: S3 frontend hosting bucket
+    Value: !Ref WarmRouteWebBucket
+  WebUrl:
+    Description: S3 static website URL for WarmRoute
+    Value: !GetAtt WarmRouteWebBucket.WebsiteURL
