@@ -39,6 +39,9 @@ Globals:
         BEDROCK_REGION: !Ref BedrockRegion
         BEDROCK_MODEL_ID: !Ref BedrockModelId
         ENABLE_SIM: !Ref EnableSim
+        EVENT_BUS_NAME: !Ref WarmRouteEventBus
+        ALERT_TOPIC_ARN: !Ref WarmRouteAlertTopic
+        SOLVER_DLQ_NAME: !GetAtt WarmRouteSolverDLQ.QueueName
 
 Resources:
   WarmRouteTable:
@@ -95,6 +98,22 @@ Resources:
             Principal: '*'
             Action: s3:GetObject
             Resource: !Sub '${WarmRouteWebBucket.Arn}/*'
+
+  WarmRouteSolverDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: warmroute-solver-dlq
+      MessageRetentionPeriod: 604800
+
+  WarmRouteAlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: warmroute-critical-alerts
+
+  WarmRouteEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: warmroute-dispatch-bus
 
   WarmRouteApi:
     Type: AWS::Serverless::HttpApi
@@ -232,6 +251,42 @@ Resources:
             Path: /sim/reset
             Method: POST
 
+  BriefingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.briefing.handler
+      Timeout: 15
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub 'arn:aws:bedrock:${BedrockRegion}::foundation-model/*'
+                - !Sub 'arn:aws:bedrock:${BedrockRegion}:${AWS::AccountId}:inference-profile/*'
+      Events:
+        GetBriefing:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /briefing
+            Method: GET
+        PlanUpdatedEvent:
+          Type: EventBridgeRule
+          Properties:
+            EventBusName: !Ref WarmRouteEventBus
+            Pattern:
+              source:
+                - warmroute.solver
+              detail-type:
+                - WarmRoutePlanUpdated
+
   SolverFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -244,6 +299,20 @@ Resources:
             TableName: !Ref WarmRouteTable
         - S3ReadPolicy:
             BucketName: !Ref WarmRouteDataBucket
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt WarmRouteSolverDLQ.QueueName
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref WarmRouteEventBus
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt WarmRouteAlertTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - cloudwatch:PutMetricData
+              Resource: '*'
+              Condition:
+                StringEquals:
+                  cloudwatch:namespace: WarmRoute/Dispatch
       Events:
         CityStream:
           Type: DynamoDB
@@ -253,6 +322,10 @@ Resources:
             BatchSize: 25
             MaximumBatchingWindowInSeconds: 1
             ParallelizationFactor: 1
+            MaximumRetryAttempts: 2
+            DestinationConfig:
+              OnFailure:
+                Destination: !GetAtt WarmRouteSolverDLQ.Arn
             FilterCriteria:
               Filters:
                 - Pattern: '{"dynamodb":{"Keys":{"sk":{"S":[{"prefix":"PIN#"}]}}}}'
@@ -278,3 +351,12 @@ Outputs:
   WebUrl:
     Description: S3 static website URL for WarmRoute
     Value: !GetAtt WarmRouteWebBucket.WebsiteURL
+  EventBusName:
+    Description: EventBridge dispatch bus
+    Value: !Ref WarmRouteEventBus
+  AlertTopicArn:
+    Description: SNS critical alert topic ARN
+    Value: !Ref WarmRouteAlertTopic
+  SolverDlqUrl:
+    Description: SQS Dead-Letter Queue URL for failed stream batches
+    Value: !Ref WarmRouteSolverDLQ

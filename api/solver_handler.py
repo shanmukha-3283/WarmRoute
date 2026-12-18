@@ -1,11 +1,17 @@
-"""DynamoDB Stream-triggered solver Lambda handler."""
+"""DynamoDB Stream-triggered solver Lambda handler with EventBridge, SNS, and CloudWatch."""
 
 from __future__ import annotations
 
+import json
+import os
 from datetime import datetime, timezone
 from typing import Any
 
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
 from api.common import (
+    CITY_ID,
     city_pk,
     ensure_city_initialized,
     from_dynamodb,
@@ -23,6 +29,43 @@ from solver import (
     generate_explanations,
     solve_pdp,
 )
+from solver.travel import TravelMatrix
+
+EVENT_BUS_NAME = os.environ.get("EVENT_BUS_NAME", "")
+ALERT_TOPIC_ARN = os.environ.get("ALERT_TOPIC_ARN", "")
+
+_events_client = None
+_sns_client = None
+_cw_client = None
+
+
+def _get_events_client():
+    global _events_client
+    if _events_client is None:
+        _events_client = boto3.client("events")
+    return _events_client
+
+
+def _get_sns_client():
+    global _sns_client
+    if _sns_client is None:
+        _sns_client = boto3.client("sns")
+    return _sns_client
+
+
+def _get_cw_client():
+    global _cw_client
+    if _cw_client is None:
+        _cw_client = boto3.client("cloudwatch")
+    return _cw_client
+
+
+def _load_travel_matrix() -> TravelMatrix:
+    try:
+        payload = load_static_json("travel_matrix.json")
+        return TravelMatrix(payload)
+    except FileNotFoundError:
+        return TravelMatrix.from_file()
 
 
 def _parse_age_seconds(reported_at: str, now_dt: datetime) -> int:
@@ -35,8 +78,93 @@ def _parse_age_seconds(reported_at: str, now_dt: datetime) -> int:
         return 0
 
 
+def _publish_aws_telemetry(
+    new_version: int,
+    pins: list[Pin],
+    plan_payload: dict[str, Any],
+    matrix_source: str,
+) -> None:
+    metrics = plan_payload.get("metrics", {})
+    # 1. Custom CloudWatch metrics
+    try:
+        _get_cw_client().put_metric_data(
+            Namespace="WarmRoute/Dispatch",
+            MetricData=[
+                {
+                    "MetricName": "SolveMs",
+                    "Dimensions": [{"Name": "City", "Value": CITY_ID}],
+                    "Value": float(metrics.get("solveMs", 0)),
+                    "Unit": "Milliseconds",
+                },
+                {
+                    "MetricName": "UnservedCount",
+                    "Dimensions": [{"Name": "City", "Value": CITY_ID}],
+                    "Value": float(metrics.get("unservedCount", 0)),
+                    "Unit": "Count",
+                },
+                {
+                    "MetricName": "RouteChurn",
+                    "Dimensions": [{"Name": "City", "Value": CITY_ID}],
+                    "Value": float(metrics.get("routeChurn", 0)),
+                    "Unit": "Count",
+                },
+                {
+                    "MetricName": "ActivePins",
+                    "Dimensions": [{"Name": "City", "Value": CITY_ID}],
+                    "Value": float(len(pins)),
+                    "Unit": "Count",
+                },
+            ],
+        )
+    except (BotoCoreError, ClientError):
+        pass
+
+    # 2. EventBridge event to trigger BriefingFunction asynchronously
+    if EVENT_BUS_NAME:
+        try:
+            _get_events_client().put_events(
+                Entries=[
+                    {
+                        "Source": "warmroute.solver",
+                        "DetailType": "WarmRoutePlanUpdated",
+                        "EventBusName": EVENT_BUS_NAME,
+                        "Detail": json.dumps(
+                            {
+                                "cityId": CITY_ID,
+                                "planVersion": new_version,
+                                "solveMs": metrics.get("solveMs", 0),
+                                "unservedCount": metrics.get("unservedCount", 0),
+                                "matrixSource": matrix_source,
+                            }
+                        ),
+                    }
+                ]
+            )
+        except (BotoCoreError, ClientError):
+            pass
+
+    # 3. SNS Alert if unserved pins or new critical urgency-3 pins present
+    if ALERT_TOPIC_ARN and (
+        metrics.get("unservedCount", 0) > 0
+        or any(p.urgency == 3 and p.status == "OPEN" for p in pins)
+    ):
+        try:
+            crit_count = sum(1 for p in pins if p.urgency == 3 and p.status == "OPEN")
+            _get_sns_client().publish(
+                TopicArn=ALERT_TOPIC_ARN,
+                Subject=f"WarmRoute {CITY_ID.upper()} Plan v{new_version} Alert",
+                Message=(
+                    f"Plan v{new_version} computed in {metrics.get('solveMs', 0)} ms. "
+                    f"Critical open pins: {crit_count}. "
+                    f"Unserved pins: {metrics.get('unservedCount', 0)}."
+                ),
+            )
+        except (BotoCoreError, ClientError):
+            pass
+
+
 def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]:
-    """Load city state from DynamoDB, solve PDP, and conditionally store new PLAN."""
+    """Load city state from DynamoDB, solve PDP, conditionally store new PLAN, emit events."""
     tbl = table or get_table()
     ensure_city_initialized(tbl, city_id)
     pk = city_pk(city_id)
@@ -51,6 +179,7 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
         horizon_sec=int(raw_cfg.get("horizonSec", 36000)),
     )
     hotspots = load_hotspots_map()
+    matrix = _load_travel_matrix()
 
     items = load_city_items(tbl, city_id)
     meta_version = 0
@@ -125,6 +254,7 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
         config=cfg,
         previous_plan=prev_plan,
         time_limit_seconds=1 if len(pins) <= 25 else 2,
+        travel_matrix=matrix,
     )
     plan_result.explanations = generate_explanations(
         prev_plan, plan_result, pins, vehicles, reference_time=now_dt
@@ -139,7 +269,6 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
             ExpressionAttributeValues={":nv": new_version, ":cv": meta_version},
         )
     except tbl.meta.client.exceptions.ConditionalCheckFailedException:
-        # Another solve incremented version concurrently; abort write cleanly
         return {"skipped": True, "reason": "version_conflict"}
 
     plan_payload = plan_result.to_dict()
@@ -151,6 +280,10 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
         **plan_payload,
     }
     tbl.put_item(Item=plan_item)
+
+    if EVENT_BUS_NAME or ALERT_TOPIC_ARN:
+        _publish_aws_telemetry(new_version, pins, plan_payload, matrix.source)
+
     return from_dynamodb(plan_item)
 
 

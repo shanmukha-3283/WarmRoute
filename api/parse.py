@@ -244,6 +244,64 @@ def _invoke_bedrock_parse(
     return parsed
 
 
+def _heuristic_fallback_report(
+    message: str,
+    candidates: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Extract deterministic fallback hints (never masquerades as Bedrock)."""
+    text = message.lower()
+    tokens = [t.strip(".,!?;:") for t in text.split()]
+
+    spoken_nums = {
+        "ek": 1, "one": 1, "akela": 1, "akeli": 1,
+        "do": 2, "two": 2,
+        "teen": 3, "three": 3,
+        "chaar": 4, "char": 4, "four": 4,
+        "paanch": 5, "panch": 5, "five": 5,
+        "chhe": 6, "six": 6,
+    }
+    headcount: int | None = None
+    for tok in tokens:
+        if tok.isdigit():
+            val = int(tok)
+            if 1 <= val <= 50:
+                headcount = val
+                break
+        if tok in spoken_nums:
+            headcount = spoken_nums[tok]
+            break
+
+    needs: list[str] = []
+    if any(k in text for k in ("bimaar", "bimar", "bukhar", "fever", "chot", "injury", "ill", "sick", "hospital", "dawai")):
+        needs.append("medical")
+    if any(k in text for k in ("child", "baby", "bachcha", "bacha", "baccha", "kid")):
+        needs.append("child")
+    if any(k in text for k in ("elderly", "buzurg", "bujurg", "uncle", "aunty", "old")):
+        needs.append("elderly")
+    if any(k in text for k in ("blanket", "blankets", "kambal", "chadar", "razai", "thand")):
+        needs.append("blanket")
+    if any(k in text for k in ("food", "khana", "hungry", "bhookh")):
+        needs.append("food")
+
+    if any(n in needs for n in ("medical", "child", "elderly")):
+        urgency = 3
+    elif any(k in text for k in ("theek", "safe", "surakshit", "shelter ja", "andar chale")):
+        urgency = 1
+    else:
+        urgency = 2
+
+    return {
+        "headcount": headcount if headcount is not None else 1,
+        "headcount_unconfirmed": headcount is None,
+        "urgency": urgency,
+        "needs": needs,
+        "hotspot_id": candidates[0]["hotspotId"] if candidates else None,
+        "location_text": message[:120],
+        "clarifying_question": None,
+        "language": "hinglish",
+    }
+
+
 def parse_report_message(
     req: ParseRequest,
     hotspots: list[dict[str, Any]],
@@ -266,13 +324,22 @@ def parse_report_message(
                 parsed = None
 
     if parsed is None or (time.perf_counter() - started > 8.0 and parsed is None):
+        candidates = rank_hotspot_candidates(
+            "", req.message, hotspots, lat=req.lat, lng=req.lng
+        )
+        hint_report = _heuristic_fallback_report(req.message, candidates)
+        flags: list[str] = []
+        if "medical" in hint_report["needs"]:
+            flags.append("medical")
+        if "child" in hint_report["needs"]:
+            flags.append("child")
+        if hint_report["headcount_unconfirmed"]:
+            flags.append("headcount_unconfirmed")
         return {
             "status": "fallback",
-            "report": {},
-            "candidates": rank_hotspot_candidates(
-                "", req.message, hotspots, lat=req.lat, lng=req.lng
-            ),
-            "flags": [],
+            "report": hint_report,
+            "candidates": candidates,
+            "flags": flags,
             "planVersion": plan_version,
         }
 

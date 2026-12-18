@@ -127,10 +127,14 @@ def test_parse_bedrock_error_returns_fallback() -> None:
     )
     fake = _FakeBedrock([err, err])
     card = parse_report_message(
-        ParseRequest(message="2 log AIIMS flyover ke neeche"),
+        ParseRequest(message="3 log AIIMS flyover ke neeche, ek bimaar hai"),
         HOTSPOTS,
         plan_version=1,
         bedrock_client=fake,
     )
     assert card["status"] == "fallback"
     assert card["planVersion"] == 1
+    assert card["report"]["headcount"] == 3
+    assert card["report"]["urgency"] == 3
+    assert "medical" in card["flags"]
+    assert card["candidates"][0]["hotspotId"] == "H021"
