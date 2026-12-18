@@ -24,10 +24,14 @@ from api.common import (
     json_response,
     load_city_items,
     load_hotspots_map,
+    load_static_json,
     now_iso,
     parse_body,
     to_dynamodb_num,
 )
+from solver.greedy import solve_greedy
+from solver.models import CityConfig, Pin, Shelter, Vehicle
+from solver.travel import haversine_km
 
 BEDROCK_REGION = os.environ.get("BEDROCK_REGION", os.environ.get("AWS_REGION", "us-east-1"))
 BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "us.amazon.nova-lite-v1:0")
@@ -59,6 +63,12 @@ class AgentDecisionRequest(BaseModel):
     """Validated input for POST /agent/actions/{id}."""
 
     decision: Literal["APPROVE", "DISMISS"]
+
+
+class AskAgentRequest(BaseModel):
+    """Validated input for POST /agent/ask (Coordinator What-If Simulator)."""
+
+    question: str = Field(min_length=2, max_length=320)
 
 
 class AgentProposal(BaseModel):
@@ -447,16 +457,222 @@ def _execute_proposal_action(table, proposal: dict[str, Any], hotspots: dict[str
             pass
 
 
+def simulate_what_if(table, question: str) -> dict[str, Any]:
+    """Run sandboxed What-If OR-Tools simulation or live fleet lookup without mutating DynamoDB."""
+    items = load_city_items(table)
+    hotspots = load_hotspots_map()
+    raw_cfg = load_static_json("config.json")
+    static_shelters = {s["id"]: s for s in load_static_json("shelters.json")}
+    cfg = CityConfig(
+        city_id=raw_cfg.get("cityId", "delhi"),
+        speed_kmh=float(raw_cfg.get("speedKmh", 25.0)),
+        detour_factor=float(raw_cfg.get("detourFactor", 1.3)),
+        pickup_service_sec=int(raw_cfg.get("pickupServiceSec", 300)),
+        dropoff_service_sec=int(raw_cfg.get("dropoffServiceSec", 180)),
+        horizon_sec=int(raw_cfg.get("horizonSec", 36000)),
+    )
+
+    pins: list[Pin] = []
+    vehicles: list[Vehicle] = []
+    shelters: list[Shelter] = []
+    current_plan: dict[str, Any] = {}
+    for raw in items:
+        item = from_dynamodb(raw)
+        sk = str(item.get("sk", ""))
+        if sk == "PLAN":
+            current_plan = item
+        elif sk.startswith("PIN#") and item.get("status") in ("OPEN", "ASSIGNED", "PICKED_UP"):
+            hs = hotspots.get(str(item.get("hotspotId", "")))
+            if not hs:
+                continue
+            pins.append(
+                Pin(
+                    id=str(item.get("id")),
+                    hotspot_id=str(item.get("hotspotId")),
+                    lat=float(hs["lat"]),
+                    lng=float(hs["lng"]),
+                    headcount=int(item.get("headcount", 1)),
+                    urgency=int(item.get("urgency", 2)),
+                    status=str(item.get("status", "OPEN")),
+                    reported_at=str(item.get("reportedAt", "")),
+                    needs=tuple(str(n) for n in item.get("needs", [])),
+                )
+            )
+        elif sk.startswith("VEH#"):
+            vehicles.append(
+                Vehicle(
+                    id=str(item.get("id")),
+                    name=str(item.get("name", "")),
+                    capacity=int(item.get("capacity", 6)),
+                    lat=float(item.get("lat", 28.6358)),
+                    lng=float(item.get("lng", 77.2245)),
+                    hotspot_id=str(item.get("hotspotId", "")),
+                    onboard=tuple(str(p) for p in item.get("onboard", [])),
+                    status=str(item.get("status", "IDLE")),
+                )
+            )
+        elif sk.startswith("SHELTER#"):
+            sid = str(item.get("id"))
+            raw_tags = item.get("tags") or static_shelters.get(sid, {}).get("tags") or ["general"]
+            shelters.append(
+                Shelter(
+                    id=sid,
+                    name=str(item.get("name", "")),
+                    lat=float(item.get("lat", 28.6358)),
+                    lng=float(item.get("lng", 77.2245)),
+                    beds_free=int(item.get("bedsFree", 0)),
+                    beds_total=int(item.get("bedsTotal", 0)),
+                    open_until=str(item.get("openUntil", "")),
+                    tags=tuple(str(t) for t in raw_tags),
+                )
+            )
+
+    q = question.lower()
+    scenario_note = ""
+    sim_shelters = list(shelters)
+    sim_vehicles = list(vehicles)
+
+    # Check if user asks about closing a shelter
+    if any(w in q for w in ("close", "full", "shut", "band")):
+        for idx, sh in enumerate(sim_shelters):
+            if sh.id.lower() in q or sh.name.lower().split()[0] in q:
+                sim_shelters[idx] = Shelter(
+                    id=sh.id,
+                    name=sh.name,
+                    lat=sh.lat,
+                    lng=sh.lng,
+                    beds_free=0,
+                    beds_total=sh.beds_total,
+                    open_until=sh.open_until,
+                    tags=sh.tags,
+                )
+                scenario_note = f"Closing {sh.name} ({sh.id})"
+                break
+
+    # Check if user asks about taking a vehicle offline
+    if not scenario_note and any(w in q for w in ("offline", "breakdown", "break", "remove")):
+        for idx, vh in enumerate(sim_vehicles):
+            if vh.id.lower() in q or vh.name.lower() in q or vh.name.lower().replace("van ", "") in q:
+                sim_vehicles[idx] = Vehicle(
+                    id=vh.id,
+                    name=vh.name,
+                    capacity=vh.capacity,
+                    lat=vh.lat,
+                    lng=vh.lng,
+                    hotspot_id=vh.hotspot_id,
+                    onboard=vh.onboard,
+                    status="OFFLINE",
+                )
+                scenario_note = f"Taking {vh.name} ({vh.id}) offline"
+                break
+
+    # Check nearest-van lookup for a named hotspot
+    if not scenario_note and any(w in q for w in ("nearest", "closest", "free", "van", "which")):
+        target_hs = None
+        for hs in hotspots.values():
+            name_low = hs["name"].lower()
+            if name_low in q or any(tok in q for tok in name_low.split()[:2] if len(tok) > 3):
+                target_hs = hs
+                break
+        if target_hs and sim_vehicles:
+            ranked = sorted(
+                [v for v in sim_vehicles if v.status != "OFFLINE"],
+                key=lambda v: haversine_km(v.lat, v.lng, float(target_hs["lat"]), float(target_hs["lng"])),
+            )
+            if ranked:
+                best = ranked[0]
+                km = haversine_km(best.lat, best.lng, float(target_hs["lat"]), float(target_hs["lng"]))
+                eta_min = max(1, int(round((km * 1.3 / 25.0) * 60)))
+                return {
+                    "question": question,
+                    "scenario": f"Nearest van lookup for {target_hs['name']}",
+                    "answer": (
+                        f"{best.name} ({best.id}, {best.status}) is closest to {target_hs['name']}: "
+                        f"~{km:.1f} km away (~{eta_min} min road ETA, {len(best.onboard)} onboard / {best.capacity} seats)."
+                    ),
+                    "metricsDelta": {
+                        "unservedCount": int(current_plan.get("metrics", {}).get("unservedCount", 0)),
+                        "totalTravelMinutes": int(current_plan.get("metrics", {}).get("totalTravelMinutes", 0)),
+                    },
+                    "engine": "what_if_simulator",
+                }
+
+    if not scenario_note:
+        free_beds = sum(s.beds_free for s in shelters)
+        active_vehs = sum(1 for v in vehicles if v.status != "OFFLINE")
+        return {
+            "question": question,
+            "scenario": "Live fleet & shelter snapshot",
+            "answer": (
+                f"Currently {len(pins)} active pin(s), {active_vehs}/{len(vehicles)} vans active, "
+                f"and {free_beds} shelter beds free. Ask e.g. 'What if Kashmere Gate shelter closes?' "
+                f"or 'Which van is nearest to Anand Vihar?' to simulate impact."
+            ),
+            "metricsDelta": {
+                "unservedCount": int(current_plan.get("metrics", {}).get("unservedCount", 0)),
+                "totalTravelMinutes": int(current_plan.get("metrics", {}).get("totalTravelMinutes", 0)),
+            },
+            "engine": "what_if_simulator",
+        }
+
+    try:
+        from solver.ortools_pdp import solve_pdp
+
+        sim_plan = solve_pdp(pins, sim_vehicles, sim_shelters, cfg, time_limit_seconds=1)
+        solver_name = "OR-Tools"
+    except ImportError:
+        sim_plan = solve_greedy(pins, sim_vehicles, sim_shelters, cfg)
+        solver_name = "Dispatch baseline"
+    base_unserved = int(current_plan.get("metrics", {}).get("unservedCount", 0))
+    base_mins = int(current_plan.get("metrics", {}).get("totalTravelMinutes", 0))
+    d_unserved = sim_plan.metrics.unserved_count - base_unserved
+    d_mins = sim_plan.metrics.total_travel_minutes - base_mins
+
+    return {
+        "question": question,
+        "scenario": scenario_note,
+        "answer": (
+            f"What-If ({scenario_note}): {solver_name} re-routed {len(pins)} active pin(s) in {sim_plan.metrics.solve_ms} ms. "
+            f"Unserved pins would be {sim_plan.metrics.unserved_count} ({d_unserved:+d} vs current), "
+            f"total drive time {sim_plan.metrics.total_travel_minutes} min ({d_mins:+d} min vs current)."
+        ),
+        "metricsDelta": {
+            "unservedCount": sim_plan.metrics.unserved_count,
+            "totalTravelMinutes": sim_plan.metrics.total_travel_minutes,
+            "deltaUnserved": d_unserved,
+            "deltaTravelMinutes": d_mins,
+        },
+        "engine": "what_if_simulator",
+    }
+
+
 def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
-    """Handle EventBridge plan updates, GET /agent, and POST /agent/actions/{id}."""
+    """Handle EventBridge/Step Functions triggers, GET /agent, POST /agent/ask, and POST /agent/actions/{id}."""
     table = get_table()
     ensure_city_initialized(table)
 
+    # AWS Step Functions invocation
+    if event.get("mode") == "step_functions":
+        result = run_agent_cycle(table=table)
+        pending = [p for p in result.get("proposals", []) if p.get("status") == "PENDING"]
+        medical = [p for p in pending if p.get("kind") == "MEDICAL_ESCALATION"]
+        return {
+            "planVersion": result.get("planVersion", 0),
+            "pendingCount": len(pending),
+            "medicalCount": len(medical),
+            "summary": f"Checked {len(pending)} pending proposals ({len(medical)} urgent medical).",
+        }
+
     # EventBridge asynchronous trigger
-    if event.get("source") == "warmroute.solver":
+    if event.get("source") == "warmroute.solver" or event.get("source") == "aws.events":
         result = run_agent_cycle(table=table)
         return {"statusCode": 200, "body": json.dumps(result)}
 
+    raw_path = str(
+        event.get("rawPath")
+        or event.get("requestContext", {}).get("http", {}).get("path")
+        or ""
+    )
     method = (
         event.get("requestContext", {}).get("http", {}).get("method")
         or event.get("httpMethod")
@@ -466,6 +682,13 @@ def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
     raw_action_id = path_params.get("id")
     action_id = unquote(str(raw_action_id)) if raw_action_id else None
     plan_version = get_plan_version(table)
+
+    if method == "POST" and raw_path.endswith("/ask"):
+        try:
+            ask_req = AskAgentRequest.model_validate(parse_body(event))
+        except (ValueError, json.JSONDecodeError, ValidationError) as exc:
+            return error_response(400, "INVALID_AGENT_QUERY", str(exc), plan_version)
+        return json_response(200, simulate_what_if(table, ask_req.question))
 
     if method == "POST" and action_id:
         try:

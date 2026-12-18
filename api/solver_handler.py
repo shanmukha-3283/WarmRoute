@@ -179,6 +179,7 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
         horizon_sec=int(raw_cfg.get("horizonSec", 36000)),
     )
     hotspots = load_hotspots_map()
+    static_shelters = {s["id"]: s for s in load_static_json("shelters.json")}
     matrix = _load_travel_matrix()
 
     items = load_city_items(tbl, city_id)
@@ -216,6 +217,7 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
                         age_seconds=_parse_age_seconds(
                             str(item.get("reportedAt", "")), now_dt
                         ),
+                        needs=tuple(str(n) for n in item.get("needs", [])),
                     )
                 )
         elif sk.startswith("VEH#"):
@@ -232,15 +234,18 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
                 )
             )
         elif sk.startswith("SHELTER#"):
+            sid = str(item.get("id", sk.removeprefix("SHELTER#")))
+            raw_tags = item.get("tags") or static_shelters.get(sid, {}).get("tags") or ["general"]
             shelters.append(
                 Shelter(
-                    id=str(item.get("id", sk.removeprefix("SHELTER#"))),
+                    id=sid,
                     name=str(item.get("name", "")),
                     lat=float(item.get("lat", 28.6358)),
                     lng=float(item.get("lng", 77.2245)),
                     beds_free=int(item.get("bedsFree", 0)),
                     beds_total=int(item.get("bedsTotal", 0)),
                     open_until=str(item.get("openUntil", "")),
+                    tags=tuple(str(t) for t in raw_tags),
                 )
             )
 

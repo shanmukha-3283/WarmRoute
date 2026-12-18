@@ -191,6 +191,32 @@ Resources:
             ApiId: !Ref WarmRouteApi
             Path: /vehicles/{id}/status
             Method: POST
+        UpdateVehicleLocation:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /vehicles/{id}/location
+            Method: POST
+
+  ForecastFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.forecast.handler
+      Timeout: 10
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        GetForecast:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /forecast
+            Method: GET
 
   SheltersFunction:
     Type: AWS::Serverless::Function
@@ -343,6 +369,12 @@ Resources:
             ApiId: !Ref WarmRouteApi
             Path: /agent/actions/{id}
             Method: POST
+        AskAgentCopilot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /agent/ask
+            Method: POST
         AgentPlanUpdatedEvent:
           Type: EventBridgeRule
           Properties:
@@ -352,6 +384,48 @@ Resources:
                 - warmroute.solver
               detail-type:
                 - WarmRoutePlanUpdated
+
+  PatrolEscalationStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Definition:
+        Comment: Periodic cold-wave escalation check driven by EventBridge Scheduler
+        StartAt: CheckPatrolAgent
+        States:
+          CheckPatrolAgent:
+            Type: Task
+            Resource: !GetAtt AgentFunction.Arn
+            Parameters:
+              mode: step_functions
+            Next: AnyCriticalPending
+          AnyCriticalPending:
+            Type: Choice
+            Choices:
+              - Variable: $.medicalCount
+                NumericGreaterThan: 0
+                Next: NotifyPartnersSNS
+            Default: AllClear
+          NotifyPartnersSNS:
+            Type: Task
+            Resource: arn:aws:states:::sns:publish
+            Parameters:
+              TopicArn: !Ref WarmRouteAlertTopic
+              Subject: WarmRoute Automated Cold-Wave Escalation
+              Message.$: $.summary
+            End: true
+          AllClear:
+            Type: Succeed
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref AgentFunction
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt WarmRouteAlertTopic.TopicName
+      Events:
+        ColdWaveQuarterHourCheck:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+            Enabled: true
 
   SolverFunction:
     Type: AWS::Serverless::Function

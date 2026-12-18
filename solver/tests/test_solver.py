@@ -37,6 +37,7 @@ def _load_delhi_fixtures() -> tuple[list[dict], list[Shelter], list[Vehicle]]:
             beds_free=s["beds"],
             beds_total=s["beds"],
             open_until=s["openUntil"],
+            tags=tuple(s.get("tags", ["general"])),
         )
         for s in raw_shelters
     ]
@@ -300,3 +301,24 @@ def test_explanations_include_exact_etas() -> None:
     for exp in explanations:
         if exp.kind in ("assigned", "reassigned", "delayed") and exp.pin_id in pickup_etas:
             assert f"{pickup_etas[exp.pin_id]} min" in exp.text
+
+
+def test_shelter_eligibility_tags_and_cold_risk_score() -> None:
+    hotspots, _, vehicles = _load_delhi_fixtures()
+    gen_shelter = Shelter("S_GEN", "General Shelter", 28.6139, 77.2090, beds_free=10, beds_total=10, tags=("general",))
+    med_shelter = Shelter("S_MED", "Medical Shelter", 28.6900, 77.2800, beds_free=10, beds_total=10, tags=("general", "medical"))
+
+    med_pin = Pin(
+        "PIN_MED",
+        hotspots[0]["id"],
+        28.6140,
+        77.2091,
+        headcount=2,
+        urgency=3,
+        age_seconds=2400,
+        needs=("medical",),
+    )
+    assert med_pin.cold_risk_score(ambient_temp_c=5.0) >= 85
+    plan = solve_pdp([med_pin], vehicles, [gen_shelter, med_shelter], CityConfig(), time_limit_seconds=1)
+    dropoffs = [s for r in plan.routes for s in r.stops if s.type == "dropoff" and s.pin_id == "PIN_MED"]
+    assert dropoffs and dropoffs[0].shelter_id == "S_MED"

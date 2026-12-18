@@ -42,6 +42,21 @@ class Pin:
     status: str = "OPEN"
     reported_at: str = ""
     age_seconds: int = 0
+    needs: tuple[str, ...] = ()
+
+    def cold_risk_score(self, ambient_temp_c: float = 9.0) -> int:
+        """Compute dynamic 0-100 cold-exposure risk combining urgency, wait, needs, and cold."""
+        base = {1: 18, 2: 42, 3: 68}.get(self.urgency, 42)
+        wait_pts = min(18.0, (max(0, self.age_seconds) / 60.0) * 0.45)
+        vuln_pts = 0.0
+        if "medical" in self.needs:
+            vuln_pts += 12.0
+        if "child" in self.needs or "elderly" in self.needs:
+            vuln_pts += 8.0
+        if "blanket" in self.needs:
+            vuln_pts += 4.0
+        cold_pts = max(0.0, min(10.0, (12.0 - ambient_temp_c) * 1.4))
+        return max(1, min(100, int(round(base + wait_pts + vuln_pts + cold_pts))))
 
 
 @dataclass(frozen=True)
@@ -60,7 +75,7 @@ class Vehicle:
 
 @dataclass(frozen=True)
 class Shelter:
-    """A night shelter with remaining free beds."""
+    """A night shelter with remaining free beds and eligibility tags."""
 
     id: str
     name: str
@@ -69,6 +84,20 @@ class Shelter:
     beds_free: int
     beds_total: int = 0
     open_until: str = ""
+    tags: tuple[str, ...] = ("general",)
+
+    def supports_needs(self, needs: tuple[str, ...]) -> bool:
+        """Check whether shelter tags match special requirements (child/medical/elderly)."""
+        if not needs:
+            return True
+        tag_set = set(self.tags or ("general",))
+        if "child" in needs and "family" not in tag_set and "women" not in tag_set:
+            return False
+        if "medical" in needs and "medical" not in tag_set:
+            return False
+        if "elderly" in needs and not ({"elderly", "medical", "family"} & tag_set):
+            return False
+        return True
 
 
 @dataclass(frozen=True)

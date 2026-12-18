@@ -196,6 +196,7 @@ def ensure_city_initialized(table=None, city_id: str | None = None) -> None:
                 "lng": to_dynamodb_num(sh["lng"]),
                 "bedsTotal": int(sh["beds"]),
                 "bedsFree": int(sh["beds"]),
+                "tags": list(sh.get("tags", ["general"])),
                 "openUntil": sh["openUntil"],
             }
         )

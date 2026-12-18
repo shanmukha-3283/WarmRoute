@@ -92,7 +92,8 @@ def assign_shelters(
                         cfg.detour_factor,
                     )
                 )
-                obj_terms.append(pin.urgency * secs * x[(i, j)])
+                mismatch_penalty = 0 if shelter.supports_needs(pin.needs) else 150_000
+                obj_terms.append((pin.urgency * secs + mismatch_penalty) * x[(i, j)])
 
     model.Minimize(sum(obj_terms))
     solver = cp_model.CpSolver()
@@ -352,9 +353,11 @@ def solve_pdp(
         solver_inst.Add(time_dim.CumulVar(p_idx) <= time_dim.CumulVar(d_idx))
 
         # Scale penalty sharply by urgency so lower urgency is always dropped first
-        # while staying anchored to 3600 * urgency * headcount.
+        # Disjunction penalty reflects urgency tier, wait escalation, and clinical risk.
         urgency_scale = 1 if p.urgency == 1 else (10 if p.urgency == 2 else 100)
-        penalty = 3600 * urgency_scale * p.headcount
+        wait_factor = 1.0 + min(1.5, max(0, p.age_seconds) / 1800.0)
+        risk_factor = 1.0 + (p.cold_risk_score() / 200.0)
+        penalty = int(3600 * urgency_scale * p.headcount * wait_factor * risk_factor)
         routing.AddDisjunction([p_idx], penalty)
         routing.AddDisjunction([d_idx], 0)
         solver_inst.Add(routing.ActiveVar(p_idx) == routing.ActiveVar(d_idx))

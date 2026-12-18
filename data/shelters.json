@@ -5,6 +5,7 @@
     "lat": 28.6672,
     "lng": 77.2298,
     "beds": 30,
+    "tags": ["general", "family", "women"],
     "openUntil": "2026-12-21T08:00:00Z"
   },
   {
@@ -13,6 +14,7 @@
     "lat": 28.6532,
     "lng": 77.2455,
     "beds": 25,
+    "tags": ["general"],
     "openUntil": "2026-12-21T08:00:00Z"
   },
   {
@@ -21,6 +23,7 @@
     "lat": 28.5898,
     "lng": 77.2564,
     "beds": 25,
+    "tags": ["general", "family", "elderly"],
     "openUntil": "2026-12-21T08:00:00Z"
   },
   {
@@ -29,6 +32,7 @@
     "lat": 28.5681,
     "lng": 77.2089,
     "beds": 20,
+    "tags": ["general", "medical", "elderly"],
     "openUntil": "2026-12-21T08:00:00Z"
   }
 ]
