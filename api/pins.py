@@ -46,7 +46,7 @@ class CreatePinRequest(BaseModel):
 class UpdatePinRequest(BaseModel):
     """Validated payload for PATCH /pins/{id}."""
 
-    status: Literal["PICKED_UP", "DELIVERED", "CANCELLED"]
+    status: Literal["PICKED_UP", "DELIVERED", "CANCELLED", "BLANKET_DROPPED", "NOT_FOUND"]
     vehicleId: str | None = None
     shelterId: str | None = None
 
@@ -193,15 +193,17 @@ def _update_pin(
                     ExpressionAttributeValues={":bf": beds_free},
                 )
 
-    elif req.status == "CANCELLED" and veh_id:
+    elif req.status in ("CANCELLED", "BLANKET_DROPPED", "NOT_FOUND") and veh_id:
         veh = table.get_item(Key={"pk": pk, "sk": f"VEH#{veh_id}"}).get("Item")
         if veh:
             veh = from_dynamodb(veh)
             onboard = [p for p in veh.get("onboard", []) if p != pin_id]
+            new_status = "EN_ROUTE" if onboard else ("IDLE" if veh.get("status") != "OFFLINE" else "OFFLINE")
             table.update_item(
                 Key={"pk": pk, "sk": f"VEH#{veh_id}"},
-                UpdateExpression="SET onboard = :ob",
-                ExpressionAttributeValues={":ob": onboard},
+                UpdateExpression="SET onboard = :ob, #s = :st",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={":ob": onboard, ":st": new_status},
             )
 
     clean = {k: v for k, v in updated_pin.items() if k not in ("pk", "sk", "ttl")}

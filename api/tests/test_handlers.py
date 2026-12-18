@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 from api import pins as pins_mod
+from api import shelters as shelters_mod
 from api import solver_handler as solver_mod
 from api import state as state_mod
 from api import vehicles as vehicles_mod
@@ -128,4 +129,50 @@ def test_create_pin_and_state_since(monkeypatch) -> None:
     assert st_after["planVersion"] == 1
     assert st_after["plan"]["version"] == 1
     assert len(st_after["plan"]["explanations"]) >= 1
+
+
+def test_shelter_bed_update_and_blanket_outcome(monkeypatch) -> None:
+    tbl = _InMemoryTable()
+    monkeypatch.setattr(pins_mod, "get_table", lambda: tbl)
+    monkeypatch.setattr(shelters_mod, "get_table", lambda: tbl)
+
+    # Create a pin and mark BLANKET_DROPPED
+    create_resp = pins_mod.handler(
+        {
+            "requestContext": {"http": {"method": "POST"}},
+            "body": json.dumps(
+                {"hotspotId": "H001", "headcount": 1, "urgency": 2, "needs": ["blanket"]}
+            ),
+        }
+    )
+    pin_id = json.loads(create_resp["body"])["id"]
+    patch_resp = pins_mod.handler(
+        {
+            "requestContext": {"http": {"method": "PATCH"}},
+            "pathParameters": {"id": pin_id},
+            "body": json.dumps({"status": "BLANKET_DROPPED", "vehicleId": "V1"}),
+        }
+    )
+    assert patch_resp["statusCode"] == 200
+    assert json.loads(patch_resp["body"])["status"] == "BLANKET_DROPPED"
+
+    # Update shelter bed count via deltaBeds and markFull
+    sh_dec = shelters_mod.handler(
+        {
+            "pathParameters": {"id": "S1"},
+            "body": json.dumps({"deltaBeds": -3}),
+        }
+    )
+    assert sh_dec["statusCode"] == 200
+    sh_body = json.loads(sh_dec["body"])
+    assert sh_body["bedsFree"] == sh_body["bedsTotal"] - 3
+
+    sh_full = shelters_mod.handler(
+        {
+            "pathParameters": {"id": "S1"},
+            "body": json.dumps({"markFull": True}),
+        }
+    )
+    assert sh_full["statusCode"] == 200
+    assert json.loads(sh_full["body"])["bedsFree"] == 0
 

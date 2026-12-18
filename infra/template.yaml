@@ -192,6 +192,25 @@ Resources:
             Path: /vehicles/{id}/status
             Method: POST
 
+  SheltersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.shelters.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+      Events:
+        UpdateShelter:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /shelters/{id}
+            Method: PATCH
+
   ParseFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -278,6 +297,53 @@ Resources:
             Path: /briefing
             Method: GET
         PlanUpdatedEvent:
+          Type: EventBridgeRule
+          Properties:
+            EventBusName: !Ref WarmRouteEventBus
+            Pattern:
+              source:
+                - warmroute.solver
+              detail-type:
+                - WarmRoutePlanUpdated
+
+  AgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ..
+      Handler: api.agent.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          ALERT_TOPIC_ARN: !Ref WarmRouteAlertTopic
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarmRouteTable
+        - S3ReadPolicy:
+            BucketName: !Ref WarmRouteDataBucket
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt WarmRouteAlertTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub 'arn:aws:bedrock:${BedrockRegion}::foundation-model/*'
+                - !Sub 'arn:aws:bedrock:${BedrockRegion}:${AWS::AccountId}:inference-profile/*'
+      Events:
+        GetAgentState:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /agent
+            Method: GET
+        ActAgentProposal:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+            Path: /agent/actions/{id}
+            Method: POST
+        AgentPlanUpdatedEvent:
           Type: EventBridgeRule
           Properties:
             EventBusName: !Ref WarmRouteEventBus
