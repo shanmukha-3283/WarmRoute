@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Web
+node_modules/
+web/dist/
+.vite/
+
+# AWS SAM / Env
+.aws-sam/
+samconfig.toml
+.env
+.env.local
+
+# OS / Editor
+.DS_Store
+*.log

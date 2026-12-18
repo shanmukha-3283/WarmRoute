@@ -1,0 +1,26 @@
+[
+  {
+    "id": "V1",
+    "name": "Van Alpha",
+    "capacity": 8,
+    "depotHotspotId": "H001"
+  },
+  {
+    "id": "V2",
+    "name": "Van Bravo",
+    "capacity": 8,
+    "depotHotspotId": "H006"
+  },
+  {
+    "id": "V3",
+    "name": "Van Charlie",
+    "capacity": 6,
+    "depotHotspotId": "H021"
+  },
+  {
+    "id": "V4",
+    "name": "Van Delta",
+    "capacity": 6,
+    "depotHotspotId": "H004"
+  }
+]

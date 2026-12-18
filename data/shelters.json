@@ -1,0 +1,34 @@
+[
+  {
+    "id": "S1",
+    "name": "Kashmere Gate Rain Basera",
+    "lat": 28.6672,
+    "lng": 77.2298,
+    "beds": 30,
+    "openUntil": "2026-12-21T08:00:00Z"
+  },
+  {
+    "id": "S2",
+    "name": "Yamuna Pushta Night Shelter",
+    "lat": 28.6532,
+    "lng": 77.2455,
+    "beds": 25,
+    "openUntil": "2026-12-21T08:00:00Z"
+  },
+  {
+    "id": "S3",
+    "name": "Sarai Kale Khan Shelter",
+    "lat": 28.5898,
+    "lng": 77.2564,
+    "beds": 25,
+    "openUntil": "2026-12-21T08:00:00Z"
+  },
+  {
+    "id": "S4",
+    "name": "AIIMS Subway Rain Basera",
+    "lat": 28.5681,
+    "lng": 77.2089,
+    "beds": 20,
+    "openUntil": "2026-12-21T08:00:00Z"
+  }
+]

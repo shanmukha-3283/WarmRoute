@@ -1,0 +1,7 @@
+# Open Questions & Decisions
+
+1. **Branding (`WarmRoute` vs `nightpatrol`):** User confirmed branding as `WarmRoute` (`warmroute` for AWS stack, DynamoDB table, and UI). API paths and JSON payload schemas in `docs/SPEC.md` section 5 remain unchanged.
+2. **OR-Tools Lambda Packaging:** Used Python 3.12 Docker container image (`PackageType: Image`, ECR `warmroute-solver:latest`) for `SolverFunction` so `ortools==9.15.6755` C++ binaries run reliably.
+3. **Lambda Concurrency Limit (`10`):** Account `575900358663` has `ConcurrentExecutions: 10`, which equals AWS's minimum `UnreservedConcurrentExecutions` of `10`. Setting `ReservedConcurrentExecutions: 1` fails CloudFormation, so `EnableSolverReservedConcurrency` defaults to `'false'` while DynamoDB Stream `ParallelizationFactor: 1` + conditional write on `META.lastPlanVersion` prevent concurrent plan overwrites.
+4. **Frontend Hosting (`S3 Website` vs `CloudFront`):** `AWS::CloudFront::Distribution` returned `AccessDenied` pending AWS account verification, so `infra/template.yaml` serves the production build via S3 static website hosting (`WarmRouteWebBucket`).
+5. **Bedrock Model Access:** `us.amazon.nova-lite-v1:0` currently returns `authorizationStatus: NOT_AUTHORIZED` (`ValidationException: Operation not allowed`). `ParseFunction` is wired with least-privilege `bedrock:InvokeModel` and safely returns `status: "fallback"` until Bedrock access is activated.

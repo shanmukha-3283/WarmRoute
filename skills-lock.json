@@ -1,0 +1,54 @@
+{
+  "skills": {
+    "amazon-bedrock": {
+      "commit": "73b435eaa3c9baafa3c7378a8d2e4eabfa2d2cbd",
+      "computedHash": "f81be490bba79ac34e9d31ab187d465c2db9f743e68c928187c67ad3b481af90",
+      "skillPath": "skills/core-skills/amazon-bedrock/SKILL.md",
+      "source": "aws/agent-toolkit-for-aws",
+      "sourceType": "github"
+    },
+    "aws-sdk-python-usage": {
+      "commit": "73b435eaa3c9baafa3c7378a8d2e4eabfa2d2cbd",
+      "computedHash": "ed4d00991794325a347e43414367554040c78f530c9a6feee45e49b82d9d9189",
+      "skillPath": "skills/core-skills/aws-sdk-python-usage/SKILL.md",
+      "source": "aws/agent-toolkit-for-aws",
+      "sourceType": "github"
+    },
+    "aws-serverless": {
+      "commit": "73b435eaa3c9baafa3c7378a8d2e4eabfa2d2cbd",
+      "computedHash": "22a61ffaac9f88d6e389599c02d97343aaf8f97c12bbc96563fb552e5ad2d9f3",
+      "skillPath": "skills/core-skills/aws-serverless/SKILL.md",
+      "source": "aws/agent-toolkit-for-aws",
+      "sourceType": "github"
+    },
+    "bedrock-model-access-for-startups": {
+      "commit": "73b435eaa3c9baafa3c7378a8d2e4eabfa2d2cbd",
+      "computedHash": "49356127320c68fdf7e126149afdb2e86f04839470e294d9f5d37dbe9980397a",
+      "skillPath": "plugins/aws-startup-advisor/skills/bedrock-model-access-for-startups/SKILL.md",
+      "source": "aws/agent-toolkit-for-aws",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "vercel-react-best-practices": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    },
+    "web-design-guidelines": {
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
+      "skillPath": "skills/web-design-guidelines/SKILL.md",
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

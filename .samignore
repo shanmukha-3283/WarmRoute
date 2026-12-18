@@ -1,0 +1,14 @@
+.venv
+.git
+.aws-sam
+.agents
+.pytest_cache
+web
+docs
+eval
+sim
+__pycache__
+*.pyc
+*.md
+samconfig.toml
+.env

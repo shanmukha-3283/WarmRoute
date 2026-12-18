@@ -1,0 +1,2 @@
+pydantic==2.14.4
+python-ulid==4.2.0
