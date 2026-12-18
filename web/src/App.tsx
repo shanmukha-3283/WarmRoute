@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BedDouble,
   FileText,
   Map as MapIcon,
   MessageSquarePlus,
@@ -16,6 +17,7 @@ import { CommandPanel } from "./components/CommandPanel";
 import { DriverView } from "./components/DriverView";
 import { MapView } from "./components/MapView";
 import { ReportView } from "./components/ReportView";
+import { ShelterView } from "./components/ShelterView";
 import {
   fetchState,
   triggerReplay,
@@ -26,7 +28,7 @@ import {
 import { FullState, Hotspot, HotspotSchema } from "./lib/schemas";
 import { DelhiWeather, fetchDelhiForecast } from "./lib/weather";
 
-type TabId = "command" | "report" | "driver" | "briefing";
+type TabId = "command" | "report" | "driver" | "shelter" | "briefing";
 type ThemeMode = "light" | "dark";
 
 const HOTSPOTS: Hotspot[] = z.array(HotspotSchema).parse(hotspotsRaw);
@@ -55,7 +57,13 @@ const EMPTY_STATE: FullState = {
 function getInitialTab(): TabId {
   if (typeof window === "undefined") return "command";
   const t = new URLSearchParams(window.location.search).get("tab");
-  if (t === "report" || t === "driver" || t === "briefing" || t === "command") {
+  if (
+    t === "report" ||
+    t === "driver" ||
+    t === "shelter" ||
+    t === "briefing" ||
+    t === "command"
+  ) {
     return t;
   }
   return "command";
@@ -67,9 +75,17 @@ function getInitialTheme(): ThemeMode {
   return saved === "dark" ? "dark" : "light";
 }
 
+function getQueryParam(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get(key);
+}
+
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>(getInitialTab);
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const initialVanId = useMemo(() => getQueryParam("van"), []);
+  const initialShelterId = useMemo(() => getQueryParam("id"), []);
+  const isLockedMode = useMemo(() => getQueryParam("lock") === "1", []);
   const [state, setState] = useState<FullState>(EMPTY_STATE);
   const [weather, setWeather] = useState<DelhiWeather | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -201,39 +217,58 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <nav
-            aria-label="Primary views"
-            className="inline-flex rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] p-0.5"
-          >
-            {(
-              [
-                { id: "command", label: "Dispatch", icon: MapIcon },
-                { id: "report", label: "Report", icon: MessageSquarePlus },
-                { id: "driver", label: "Driver", icon: Truck },
-                { id: "briefing", label: "Briefing & AWS", icon: FileText },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={item.label}
-                  aria-label={item.label}
-                  onClick={() => selectTab(item.id)}
-                  className={`flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#0284C7] ${
-                    active
-                      ? "bg-[var(--wr-surface-solid)] text-[#0284C7] shadow-xs"
-                      : "text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          {!isLockedMode && (
+            <>
+              <nav
+                aria-label="Primary roles"
+                className="inline-flex rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] p-0.5"
+              >
+                {(
+                  [
+                    { id: "command", label: "Dispatch", icon: MapIcon },
+                    { id: "report", label: "Report", icon: MessageSquarePlus },
+                    { id: "driver", label: "Driver", icon: Truck },
+                    { id: "shelter", label: "Shelter", icon: BedDouble },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.label}
+                      aria-label={item.label}
+                      onClick={() => selectTab(item.id)}
+                      className={`flex min-h-[38px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-[#0284C7] ${
+                        active
+                          ? "bg-[var(--wr-surface-solid)] text-[#0284C7] shadow-xs"
+                          : "text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="hidden sm:inline">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <button
+                type="button"
+                title="HQ Briefing & AWS Telemetry"
+                aria-label="HQ Briefing & AWS Telemetry"
+                onClick={() => selectTab("briefing")}
+                className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors ${
+                  tab === "briefing"
+                    ? "border-[#0284C7] bg-[#0284C7]/12 text-[#0284C7]"
+                    : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden md:inline">HQ / AWS</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -301,6 +336,7 @@ export const App: React.FC = () => {
                     updatePinStatus(pinId, "CANCELLED")
                   )
                 }
+                onRefreshState={() => void pollOnce(true)}
               />
             </div>
           </div>
@@ -317,6 +353,17 @@ export const App: React.FC = () => {
           <DriverView
             state={state}
             hotspotsById={hotspotsById}
+            initialVehicleId={initialVanId}
+            locked={isLockedMode}
+            onActionComplete={() => void pollOnce(true)}
+          />
+        )}
+
+        {tab === "shelter" && (
+          <ShelterView
+            state={state}
+            initialShelterId={initialShelterId}
+            locked={isLockedMode}
             onActionComplete={() => void pollOnce(true)}
           />
         )}

@@ -16,6 +16,8 @@ export const PinStatusSchema = z.enum([
   "PICKED_UP",
   "DELIVERED",
   "CANCELLED",
+  "BLANKET_DROPPED",
+  "NOT_FOUND",
 ]);
 export type PinStatus = z.infer<typeof PinStatusSchema>;
 
@@ -189,3 +191,28 @@ export const BriefingResponseSchema = z.object({
     .optional(),
 });
 export type BriefingResponse = z.infer<typeof BriefingResponseSchema>;
+
+export const AgentProposalSchema = z.object({
+  id: z.string(),
+  kind: z.enum([
+    "MERGE_DUPLICATES",
+    "BLANKET_RELIEF",
+    "STANDBY_REPOSITION",
+    "MEDICAL_ESCALATION",
+  ]),
+  title: z.string(),
+  reason: z.string(),
+  actionLabel: z.string(),
+  status: z.enum(["PENDING", "APPROVED", "DISMISSED"]),
+  payload: z.record(z.unknown()).default({}),
+});
+export type AgentProposal = z.infer<typeof AgentProposalSchema>;
+
+export const AgentStateSchema = z.object({
+  planVersion: z.number().int().min(0),
+  updatedAt: z.string().optional(),
+  engine: z.string().default("deterministic_agent"),
+  trace: z.array(z.string()).default([]),
+  proposals: z.array(AgentProposalSchema).default([]),
+});
+export type AgentState = z.infer<typeof AgentStateSchema>;

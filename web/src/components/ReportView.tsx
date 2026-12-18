@@ -1,14 +1,41 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   LocateFixed,
   MapPin,
+  Mic,
+  MicOff,
   Search,
   Send,
 } from "lucide-react";
 import { createPin, parseReportMessage } from "../lib/api";
 import { Hotspot, Need, ParseCard } from "../lib/schemas";
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 interface ReportViewProps {
   hotspots: Hotspot[];
@@ -21,6 +48,44 @@ const NEEDS_OPTIONS: { id: Need; label: string }[] = [
   { id: "food", label: "Food" },
   { id: "child", label: "Child" },
   { id: "elderly", label: "Elderly" },
+];
+
+const QUICK_PRESETS: {
+  id: string;
+  title: string;
+  subtitle: string;
+  headcount: number;
+  urgency: 1 | 2 | 3;
+  needs: Need[];
+  accent: string;
+}[] = [
+  {
+    id: "blanket",
+    title: "1 Person · Needs Blanket",
+    subtitle: "Sleeping outside, cold exposure",
+    headcount: 1,
+    urgency: 2,
+    needs: ["blanket"],
+    accent: "border-amber-500/40 bg-amber-500/8 hover:border-amber-600",
+  },
+  {
+    id: "family",
+    title: "Family / Children",
+    subtitle: "3 people with child, shelter priority",
+    headcount: 3,
+    urgency: 3,
+    needs: ["child", "blanket"],
+    accent: "border-[#0284C7]/40 bg-[#0284C7]/8 hover:border-[#0284C7]",
+  },
+  {
+    id: "medical",
+    title: "Medical · Call 112 Notice",
+    subtitle: "Ill or injured — urgent priority",
+    headcount: 1,
+    urgency: 3,
+    needs: ["medical"],
+    accent: "border-rose-500/40 bg-rose-500/8 hover:border-rose-600",
+  },
 ];
 
 const KIND_FILTERS = [
@@ -66,6 +131,53 @@ export const ReportView: React.FC<ReportViewProps> = ({
   const [headcount, setHeadcount] = useState<number>(2);
   const [urgency, setUrgency] = useState<1 | 2 | 3>(2);
   const [needs, setNeeds] = useState<Need[]>([]);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const getSpeechCtor = (): SpeechRecognitionCtor | null => {
+    if (typeof window === "undefined") return null;
+    const w = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+  };
+  const speechSupported = Boolean(getSpeechCtor());
+
+  const toggleVoice = () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechCtor();
+    if (!Ctor) return;
+    setErrorMsg(null);
+    const rec = new Ctor();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (ev) => {
+      const transcript = ev.results[0]?.[0]?.transcript?.trim();
+      if (transcript) {
+        setMessage((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const applyPreset = (preset: (typeof QUICK_PRESETS)[number]) => {
+    setHeadcount(preset.headcount);
+    setUrgency(preset.urgency);
+    setNeeds(preset.needs);
+    setShowManual(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+  };
 
   const filteredHotspots = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -237,10 +349,52 @@ export const ReportView: React.FC<ReportViewProps> = ({
           </p>
         )}
 
+        {/* 1-Tap Field Quick Presets */}
+        <div className="mb-4">
+          <p className="mb-2 text-xs font-semibold text-[var(--wr-ink-muted)]">
+            Quick report presets (tap to pre-fill):
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {QUICK_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className={`min-h-[56px] rounded-xl border p-3 text-left transition-colors ${preset.accent}`}
+              >
+                <p className="font-display text-xs font-bold">{preset.title}</p>
+                <p className="mt-0.5 text-[11px] text-[var(--wr-ink-muted)]">
+                  {preset.subtitle}
+                </p>
+              </button>
+            ))}
+          </div>
+        </div>
+
         <form onSubmit={handleAnalyze} className="space-y-3">
-          <label htmlFor="sayit-input" className="block text-xs font-semibold">
-            What did you observe?
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="sayit-input" className="block text-xs font-semibold">
+              Or describe / dictate what you see
+            </label>
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                className={`flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
+                  listening
+                    ? "border-rose-500 bg-rose-500/15 text-rose-700"
+                    : "border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink)]"
+                }`}
+              >
+                {listening ? (
+                  <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Mic className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+                )}
+                {listening ? "Listening…" : "Speak"}
+              </button>
+            )}
+          </div>
           <textarea
             id="sayit-input"
             name="reportMessage"
@@ -270,7 +424,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#0284C7] px-4 py-2.5 font-display text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#0369A1] disabled:opacity-50"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
-            {parsing ? "Extracting fields…" : "Parse Report"}
+            {parsing ? "Reading note…" : "Check Note Details"}
           </button>
         </form>
       </section>
@@ -373,7 +527,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
               className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs"
             >
               <p className="font-medium">
-                Bedrock unavailable on Free Plan — pre-filled count, urgency, needs &amp; top hotspot matches from your message:
+                Pre-filled count, urgency &amp; location matches from your note — please confirm below before sending:
               </p>
               {parseCard.candidates.length > 0 && (
                 <div className="flex flex-wrap gap-2">

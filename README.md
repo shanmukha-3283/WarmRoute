@@ -10,10 +10,11 @@ On freezing winter nights, volunteers find people sleeping outdoors and coordina
 
 | User | View | Purpose |
 |---|---|---|
-| **Coordinator** | Command view (`?tab=command`) | Civic Daylight / Night Ops map, floating HUD, 3-tab dispatch sheet (`Plan & Log` / `Fleet` / `Pins`), live Open-Meteo Delhi min-temp advisory, pulsing urgency pins, animated van routes, shelter bed rings, and Surge/Replay controls |
-| **Volunteer** | Report view (`?tab=report`) | "Say-it" free-text report in Hindi, Hinglish, or English (`POST /reports/parse`) with smart fallback field hints, GPS `"Use My Location"`, and searchable/categorized hotspot picker |
-| **Driver** | Driver view (`?tab=driver`) | Crew Radio Brief (`GET /briefing`), capacity bar, and ordered next-stop list with Picked up / Dropped off status actions |
-| **Coordinator / Ops** | Briefing & AWS view (`?tab=briefing`) | End-of-night coordinator summary, crew briefs, live AWS event/queue telemetry, and embedded architecture diagram |
+| **Coordinator** | Command view (`?tab=command`) | Civic Daylight / Night Ops map, Coordinator Action Inbox (`GET /agent`), 3-tab dispatch sheet (`Plan & Log` / `Fleet` / `Pins`), live Open-Meteo Delhi min-temp advisory, pulsing urgency pins, animated van routes, and collapsible Demo controls |
+| **Volunteer** | Report view (`?tab=report`) | 3 quick-fill presets, Web Speech voice dictation, GPS `"Use GPS"`, searchable/categorized hotspot picker, and "Say-it" report parser (`POST /reports/parse`) with smart fallback |
+| **Driver** | Driver view (`?tab=driver&van=V1&lock=1`) | Role-locked single-van view with Next Stop hero card, 1-tap Google Maps directions, collapsed upcoming stops, Crew Brief (`GET /briefing`), and realistic field outcomes (`Picked up`, `Gave Blanket Only`, `Person Not Found`, `Shelter Full`) |
+| **Shelter Warden** | Shelter Kiosk (`?tab=shelter&id=S1&lock=1`) | Live bed kiosk (`PATCH /shelters/{id}`) for `-1 Walk-in`, `+1 Bed Freed`, `Mark Full`, and `+5 Overflow Cots`, triggering automatic OR-Tools re-routing |
+| **HQ / Ops** | Briefing & AWS view (`?tab=briefing`) | End-of-night coordinator summary, crew briefs, live AWS event/queue telemetry, and embedded architecture diagram |
 
 ## Architecture (AWS)
 
@@ -25,18 +26,20 @@ flowchart LR
   Api -->|"GET /state"| StateFn["Lambda: StateFunction"]
   Api -->|"POST /pins, PATCH /pins/{id}"| PinsFn["Lambda: PinsFunction"]
   Api -->|"POST /vehicles/{id}/status"| VehFn["Lambda: VehiclesFunction"]
+  Api -->|"PATCH /shelters/{id}"| ShFn["Lambda: SheltersFunction"]
   Api -->|"POST /sim/*"| SimFn["Lambda: SimFunction"]
   Api -->|"POST /reports/parse"| ParseFn["Lambda: ParseFunction"]
   Api -->|"GET /briefing"| BriefFn["Lambda: BriefingFunction"]
+  Api -->|"GET /agent, POST /agent/actions/{id}"| AgentFn["Lambda: AgentFunction"]
 
-  ParseFn -->|"Converse API (or Hinglish fallback)"| Bedrock["Amazon Bedrock"]
-  StateFn & PinsFn & VehFn & SimFn & BriefFn --> DDB[("DynamoDB: warmroute (Streams + TTL)")]
+  ParseFn & AgentFn -->|"Converse API (or Free-Plan fallback)"| Bedrock["Amazon Bedrock (Nova Lite)"]
+  StateFn & PinsFn & VehFn & ShFn & SimFn & BriefFn & AgentFn --> DDB[("DynamoDB: warmroute (Streams + TTL)")]
   DDB -->|"Stream (1s batch) / on failure -> SQS DLQ"| SolverFn["Lambda Container: SolverFunction (OR-Tools PDP)"]
   SolverFn -->|"WarmRoutePlanUpdated"| EB["EventBridge: warmroute-dispatch-bus"]
-  EB -->|"Rule"| BriefFn
-  SolverFn -->|"Urgency=3 alerts"| SNS["SNS: warmroute-critical-alerts"]
+  EB -->|"Rule"| BriefFn & AgentFn
+  SolverFn & AgentFn -->|"Urgent alerts"| SNS["SNS: warmroute-critical-alerts"]
   SolverFn -->|"SolveMs metric"| CW["CloudWatch: WarmRoute/Dispatch"]
-  S3Data["S3 Data Bucket (travel_matrix.json)"] --> StateFn & PinsFn & ParseFn & SolverFn & BriefFn
+  S3Data["S3 Data Bucket (travel_matrix.json)"] --> StateFn & PinsFn & ParseFn & SolverFn & BriefFn & AgentFn
 ```
 
 ## Repository Layout
@@ -45,7 +48,7 @@ flowchart LR
 - `data/` — Synthetic Delhi config, 40 hotspots with Hindi/Hinglish aliases, 4 shelters, 4 vans, and precomputed `44x44` road travel matrix (`data/travel_matrix.json`, source `osrm_osm_delhi_road`)
 - `scripts/` — Delhi road matrix builder (`scripts/build_travel_matrix.py`)
 - `solver/` — Pure-Python two-stage solver (CP-SAT shelter assignment + OR-Tools PDP routing), greedy baseline, template-based explanations, `TravelMatrix` lookup, unit tests, and Lambda container `Dockerfile`
-- `api/` — Python 3.12 AWS Lambda handlers (`state.py`, `pins.py`, `vehicles.py`, `sim.py`, `parse.py`, `briefing.py`, `solver_handler.py`), `eval_parse.py`, and unit tests
+- `api/` — Python 3.12 AWS Lambda handlers (`state.py`, `pins.py`, `vehicles.py`, `shelters.py`, `sim.py`, `parse.py`, `briefing.py`, `agent.py`, `solver_handler.py`), `eval_parse.py`, and unit tests
 - `sim/` — Discrete-time synthetic night simulator (`step_minutes=15`) and parallelized 50-night benchmark (`sim/benchmark.py`, `sim/results.md`)
 - `eval/` — 30-message Hindi/Hinglish/English evaluation dataset (`eval/messages.jsonl`)
 - `web/` — React 18 + Vite + TypeScript (strict) + Tailwind + Leaflet + Zod frontend (`web/DESIGN.md`)

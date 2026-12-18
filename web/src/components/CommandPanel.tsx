@@ -1,6 +1,18 @@
-import React, { useState } from "react";
-import { Crosshair, Play, RotateCcw, XCircle, Zap } from "lucide-react";
-import { FullState, Hotspot } from "../lib/schemas";
+import React, { useEffect, useState } from "react";
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Play,
+  RotateCcw,
+  X,
+  XCircle,
+  Zap,
+} from "lucide-react";
+import { decideAgentAction, fetchAgentState } from "../lib/api";
+import { AgentState, FullState, Hotspot } from "../lib/schemas";
 
 interface CommandPanelProps {
   state: FullState;
@@ -11,6 +23,7 @@ interface CommandPanelProps {
   onReset: () => void;
   onFocusPin: (lat: number, lng: number) => void;
   onCancelPin: (pinId: string) => void;
+  onRefreshState: () => void;
 }
 
 type RailTab = "plan" | "fleet" | "pins";
@@ -31,8 +44,48 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
   onReset,
   onFocusPin,
   onCancelPin,
+  onRefreshState,
 }) => {
   const [railTab, setRailTab] = useState<RailTab>("plan");
+  const [showDemo, setShowDemo] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("demo") === "1";
+  });
+  const [agentState, setAgentState] = useState<AgentState | null>(null);
+  const [agentBusyId, setAgentBusyId] = useState<string | null>(null);
+  const [showTrace, setShowTrace] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAgentState()
+      .then((res) => {
+        if (active) setAgentState(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [state.planVersion]);
+
+  const handleAgentDecision = async (
+    id: string,
+    decision: "APPROVE" | "DISMISS"
+  ) => {
+    setAgentBusyId(id);
+    try {
+      const updated = await decideAgentAction(id, decision);
+      setAgentState(updated);
+      onRefreshState();
+    } catch {
+      // Ignore transient network errors; next poll restores state
+    } finally {
+      setAgentBusyId(null);
+    }
+  };
+
+  const pendingProposals = (agentState?.proposals ?? []).filter(
+    (p) => p.status === "PENDING"
+  );
   const { plan, vehicles, shelters, pins } = state;
 
   const activePins = pins.filter(
@@ -43,46 +96,66 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
 
   return (
     <aside className="flex h-full flex-col overflow-hidden rounded-none border-t border-[var(--wr-border)] bg-[var(--wr-surface)] shadow-xl backdrop-blur-md lg:rounded-2xl lg:border">
-      {/* Simulator Action Header */}
+      {/* Live Dispatch Header + Collapsible Demo Simulator */}
       <div className="border-b border-[var(--wr-border)] px-4 py-3">
-        <div className="mb-2.5 flex items-center justify-between">
-          <span className="font-display text-xs font-semibold tracking-wider text-[var(--wr-ink-muted)] uppercase">
-            Live Operations
-          </span>
-          <span className="font-mono-num text-xs font-semibold text-[#0284C7]">
-            Plan v{state.planVersion}
-          </span>
-        </div>
-        <div className="grid grid-cols-[1.2fr_1fr_auto] gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="font-display text-xs font-semibold tracking-wider text-[var(--wr-ink-muted)] uppercase">
+              Dispatch Overview
+            </span>
+            <p className="mt-0.5 text-xs font-medium">
+              {activePins.length} active · {totalFreeBeds} beds free ·{" "}
+              <span className="font-mono-num font-semibold text-[#0284C7]">
+                v{state.planVersion}
+              </span>
+            </p>
+          </div>
           <button
             type="button"
-            disabled={busyAction !== null}
-            onClick={onSurge}
-            className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-[#0284C7] px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0369A1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0284C7] disabled:opacity-50"
+            onClick={() => setShowDemo((v) => !v)}
+            className="flex min-h-[34px] items-center gap-1 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 text-[11px] font-semibold text-[var(--wr-ink-muted)] hover:border-[#0284C7] hover:text-[var(--wr-ink)]"
           >
-            <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {busyAction === "surge" ? "Surging…" : "Surge +6"}
-          </button>
-          <button
-            type="button"
-            disabled={busyAction !== null}
-            onClick={onReplay}
-            className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold text-[var(--wr-ink)] transition-colors hover:border-[#0284C7]/50 focus-visible:outline-2 focus-visible:outline-[#0284C7] disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {busyAction === "replay" ? "Loading…" : "Replay"}
-          </button>
-          <button
-            type="button"
-            aria-label="Reset simulation"
-            disabled={busyAction !== null}
-            onClick={onReset}
-            className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--wr-border)] bg-transparent px-3 text-xs font-medium text-[var(--wr-ink-muted)] transition-colors hover:border-rose-500/40 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-rose-500 disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {busyAction === "reset" ? "…" : "Reset"}
+            Demo
+            {showDemo ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
           </button>
         </div>
+
+        {showDemo && (
+          <div className="mt-2.5 grid grid-cols-[1.2fr_1fr_auto] gap-2 border-t border-[var(--wr-border)] pt-2.5">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={onSurge}
+              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#0284C7] px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0369A1] disabled:opacity-50"
+            >
+              <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {busyAction === "surge" ? "Surging…" : "Surge +6"}
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={onReplay}
+              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold text-[var(--wr-ink)] transition-colors hover:border-[#0284C7]/50 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {busyAction === "replay" ? "Loading…" : "Replay"}
+            </button>
+            <button
+              type="button"
+              aria-label="Reset simulation"
+              disabled={busyAction !== null}
+              onClick={onReset}
+              className="flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-[var(--wr-border)] bg-transparent px-3 text-xs font-medium text-[var(--wr-ink-muted)] transition-colors hover:border-rose-500/40 hover:text-rose-600 disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {busyAction === "reset" ? "…" : "Reset"}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sub-navigation Tabs */}
@@ -113,6 +186,78 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
       <div className="flex-1 overflow-y-auto p-4">
         {railTab === "plan" && (
           <div className="space-y-4">
+            {/* Agentic Coordinator Inbox */}
+            <section className="rounded-xl border border-[#0284C7]/35 bg-[#0284C7]/6 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-display text-xs font-bold text-[#0284C7]">
+                  <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                  Coordinator Inbox
+                  {pendingProposals.length > 0 && (
+                    <span className="font-mono-num rounded-full bg-[#0284C7] px-1.5 py-0.5 text-[10px] text-white">
+                      {pendingProposals.length}
+                    </span>
+                  )}
+                </span>
+                {agentState && agentState.trace.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowTrace((v) => !v)}
+                    className="text-[11px] font-semibold text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
+                  >
+                    {showTrace ? "Hide steps" : "Agent steps"}
+                  </button>
+                )}
+              </div>
+
+              {showTrace && agentState && (
+                <ul className="mt-2 space-y-1 border-t border-[#0284C7]/20 pt-2 text-[11px] text-[var(--wr-ink-muted)]">
+                  {agentState.trace.map((step, i) => (
+                    <li key={i}>• {step}</li>
+                  ))}
+                </ul>
+              )}
+
+              {pendingProposals.length === 0 ? (
+                <p className="mt-1.5 text-xs text-[var(--wr-ink-muted)]">
+                  No pending suggestions right now. Agent is monitoring clusters, idle vans, and beds.
+                </p>
+              ) : (
+                <ul className="mt-2.5 space-y-2">
+                  {pendingProposals.map((prop) => (
+                    <li
+                      key={prop.id}
+                      className="rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-2.5 text-xs shadow-xs"
+                    >
+                      <p className="font-semibold">{prop.title}</p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-[var(--wr-ink-muted)]">
+                        {prop.reason}
+                      </p>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={agentBusyId !== null}
+                          onClick={() => void handleAgentDecision(prop.id, "APPROVE")}
+                          className="flex min-h-[34px] items-center gap-1 rounded-md bg-[#0284C7] px-2.5 text-[11px] font-semibold text-white hover:bg-[#0369A1] disabled:opacity-50"
+                        >
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                          {agentBusyId === prop.id ? "Applying…" : prop.actionLabel}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={agentBusyId !== null}
+                          onClick={() => void handleAgentDecision(prop.id, "DISMISS")}
+                          className="flex min-h-[34px] items-center gap-1 rounded-md border border-[var(--wr-border)] px-2 text-[11px] font-medium text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
+                          Dismiss
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
             <dl className="grid grid-cols-2 gap-2">
               <div className="rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 p-2.5">
                 <dt className="text-[11px] text-[var(--wr-ink-muted)]">Solve latency</dt>

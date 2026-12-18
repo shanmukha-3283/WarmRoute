@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
+  AgentStateSchema,
   BriefingResponseSchema,
   CreatePinInput,
   CreatePinInputSchema,
   ParseCard,
   ParseCardSchema,
   PinSchema,
+  ShelterSchema,
   StateResponseSchema,
   VehicleSchema,
 } from "./schemas";
@@ -97,7 +99,7 @@ export async function createPin(input: CreatePinInput) {
 
 export async function updatePinStatus(
   pinId: string,
-  status: "PICKED_UP" | "DELIVERED" | "CANCELLED",
+  status: "PICKED_UP" | "DELIVERED" | "CANCELLED" | "BLANKET_DROPPED" | "NOT_FOUND",
   vehicleId?: string
 ) {
   return requestJson(
@@ -107,6 +109,20 @@ export async function updatePinStatus(
       body: JSON.stringify(vehicleId ? { status, vehicleId } : { status }),
     },
     PinSchema.extend({ planVersion: z.number().int() })
+  );
+}
+
+export async function updateShelterBeds(
+  shelterId: string,
+  payload: { deltaBeds?: number; bedsFree?: number; markFull?: boolean }
+) {
+  return requestJson(
+    `/shelters/${encodeURIComponent(shelterId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    },
+    ShelterSchema.extend({ planVersion: z.number().int() })
   );
 }
 
@@ -151,4 +167,19 @@ export async function triggerReset() {
 
 export async function fetchBriefing() {
   return requestJson("/briefing", { method: "GET" }, BriefingResponseSchema);
+}
+
+export async function fetchAgentState() {
+  return requestJson("/agent", { method: "GET" }, AgentStateSchema);
+}
+
+export async function decideAgentAction(
+  proposalId: string,
+  decision: "APPROVE" | "DISMISS"
+) {
+  return requestJson(
+    `/agent/actions/${encodeURIComponent(proposalId)}`,
+    { method: "POST", body: JSON.stringify({ decision }) },
+    AgentStateSchema
+  );
 }
