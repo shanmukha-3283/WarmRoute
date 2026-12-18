@@ -104,7 +104,7 @@ def generate_night(seed: int, hotspots: list[dict]) -> list[NightPinEvent]:
 def simulate_night(
     seed: int,
     strategy: str = "solver",
-    step_minutes: int = 30,
+    step_minutes: int = 15,
     night_minutes: int = 600,
 ) -> NightStats:
     """Simulate an 8-hour arrival window + 2-hour tail until 6 AM using rolling re-plans."""

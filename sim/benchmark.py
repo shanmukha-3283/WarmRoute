@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import os
 import statistics
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from sim.night import NightStats, simulate_night
 
 RESULTS_PATH = Path(__file__).resolve().parent / "results.md"
+
+
+def _run_seed(seed: int) -> tuple[NightStats, NightStats]:
+    return (
+        simulate_night(seed, strategy="greedy"),
+        simulate_night(seed, strategy="solver"),
+    )
 
 
 def _aggregate(rows: list[NightStats]) -> dict[str, float]:
@@ -27,9 +36,13 @@ def main() -> int:
     greedy_rows: list[NightStats] = []
     solver_rows: list[NightStats] = []
 
-    for seed in seeds:
-        greedy_rows.append(simulate_night(seed, strategy="greedy"))
-        solver_rows.append(simulate_night(seed, strategy="solver"))
+    workers = min(8, os.cpu_count() or 4)
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for idx, (g_row, s_row) in enumerate(pool.map(_run_seed, seeds), start=1):
+            greedy_rows.append(g_row)
+            solver_rows.append(s_row)
+            if idx % 10 == 0:
+                print(f"Completed {idx}/{len(seeds)} seeded nights", flush=True)
 
     g = _aggregate(greedy_rows)
     s = _aggregate(solver_rows)
@@ -38,7 +51,7 @@ def main() -> int:
         [
             "# WarmRoute 50-Night Simulation Benchmark",
             "",
-            "> **Note:** All results below are from **synthetic simulation** (50 seeded Delhi nights, 20-60 pins per night over 8 hours, 4 vans, 4 shelters with 100 total beds, straight-line x 1.3 travel times at 25 km/h). Not real-world measurements.",
+            "> **Note:** All results below are from **synthetic simulation** (50 seeded Delhi nights, 20-60 pins per night over 8 hours, 15-min rolling steps, 4 vans, 4 shelters with 100 total beds, precomputed OSRM/OSM Delhi road travel-time matrix with straight-line x 1.3 fallback). Not real-world measurements.",
             "",
             "| Metric | Greedy Baseline | OR-Tools PDP Solver |",
             "|---|---:|---:|",

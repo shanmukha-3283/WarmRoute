@@ -16,7 +16,7 @@ from .models import (
     VehicleRoute,
     route_signature,
 )
-from .travel import travel_seconds
+from .travel import TravelMatrix, travel_seconds
 
 
 def _nearest_shelter(
@@ -26,13 +26,19 @@ def _nearest_shelter(
     shelters: list[Shelter],
     beds_left: dict[str, int],
     cfg: CityConfig,
+    matrix: TravelMatrix | None = None,
+    from_id: str | None = None,
 ) -> tuple[Shelter, int] | None:
     best: tuple[int, Shelter] | None = None
     for shelter in shelters:
         if beds_left.get(shelter.id, 0) < headcount:
             continue
-        secs = travel_seconds(
-            lat, lng, shelter.lat, shelter.lng, cfg.speed_kmh, cfg.detour_factor
+        secs = (
+            matrix.lookup(
+                from_id, shelter.id, lat, lng, shelter.lat, shelter.lng, cfg.speed_kmh, cfg.detour_factor
+            )
+            if matrix
+            else travel_seconds(lat, lng, shelter.lat, shelter.lng, cfg.speed_kmh, cfg.detour_factor)
         )
         if best is None or secs < best[0]:
             best = (secs, shelter)
@@ -47,10 +53,12 @@ def solve_greedy(
     shelters: list[Shelter],
     config: CityConfig | None = None,
     previous_plan: dict[str, Any] | None = None,
+    travel_matrix: TravelMatrix | None = None,
 ) -> PlanResult:
     """Dispatch each available vehicle greedily: onboard dropoffs, then nearest pin -> shelter."""
     t0 = time.perf_counter()
     cfg = config or CityConfig()
+    matrix = travel_matrix or TravelMatrix.from_file()
 
     beds_left = {s.id: max(0, s.beds_free) for s in shelters}
     pin_by_id = {p.id: p for p in pins}
@@ -65,6 +73,7 @@ def solve_greedy(
     # Track per-vehicle simulation state
     active_vehicles = [v for v in vehicles if v.status != "OFFLINE" and v.capacity > 0]
     veh_pos: dict[str, tuple[float, float]] = {v.id: (v.lat, v.lng) for v in active_vehicles}
+    veh_loc_id: dict[str, str | None] = {v.id: (v.hotspot_id or None) for v in active_vehicles}
     veh_time: dict[str, int] = {v.id: 0 for v in active_vehicles}
     veh_load: dict[str, int] = {v.id: 0 for v in active_vehicles}
     veh_stops: dict[str, list[Stop]] = {v.id: [] for v in active_vehicles}
@@ -85,7 +94,9 @@ def solve_greedy(
             cur_lat, cur_lng = veh_pos[v.id]
             best_choice: tuple[int, Pin, Shelter] | None = None
             for p in pending_onboard:
-                res = _nearest_shelter(cur_lat, cur_lng, p.headcount, shelters, beds_left, cfg)
+                res = _nearest_shelter(
+                    cur_lat, cur_lng, p.headcount, shelters, beds_left, cfg, matrix, veh_loc_id[v.id]
+                )
                 if res is not None:
                     sh, secs = res
                     if best_choice is None or secs < best_choice[0]:
@@ -104,6 +115,7 @@ def solve_greedy(
             veh_load[v.id] = max(0, veh_load[v.id] - chosen_pin.headcount)
             veh_time[v.id] = arrival + cfg.dropoff_service_sec
             veh_pos[v.id] = (chosen_shelter.lat, chosen_shelter.lng)
+            veh_loc_id[v.id] = chosen_shelter.id
             veh_stops[v.id].append(
                 Stop(
                     type="dropoff",
@@ -126,12 +138,14 @@ def solve_greedy(
             for p in remaining_pins.values():
                 if p.headcount > avail_cap:
                     continue
-                to_pin_sec = travel_seconds(
-                    cur_lat, cur_lng, p.lat, p.lng, cfg.speed_kmh, cfg.detour_factor
+                to_pin_sec = matrix.lookup(
+                    veh_loc_id[v.id], p.hotspot_id, cur_lat, cur_lng, p.lat, p.lng, cfg.speed_kmh, cfg.detour_factor
                 )
                 pickup_arrival = veh_time[v.id] + to_pin_sec
                 pickup_done = pickup_arrival + cfg.pickup_service_sec
-                sh_res = _nearest_shelter(p.lat, p.lng, p.headcount, shelters, beds_left, cfg)
+                sh_res = _nearest_shelter(
+                    p.lat, p.lng, p.headcount, shelters, beds_left, cfg, matrix, p.hotspot_id
+                )
                 if sh_res is None:
                     continue
                 shelter, to_sh_sec = sh_res
@@ -169,6 +183,7 @@ def solve_greedy(
         )
         veh_time[v.id] = dropoff_arrival + cfg.dropoff_service_sec
         veh_pos[v.id] = (shelter.lat, shelter.lng)
+        veh_loc_id[v.id] = shelter.id
         remaining_pins.pop(p.id, None)
 
     for p in remaining_pins.values():

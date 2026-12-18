@@ -20,7 +20,7 @@ from .models import (
     VehicleRoute,
     route_signature,
 )
-from .travel import travel_seconds
+from .travel import TravelMatrix, travel_seconds
 
 
 def assign_shelters(
@@ -28,6 +28,7 @@ def assign_shelters(
     shelters: list[Shelter],
     cfg: CityConfig,
     required_pin_ids: set[str] | None = None,
+    matrix: TravelMatrix | None = None,
 ) -> tuple[dict[str, Shelter], dict[str, str]]:
     """Stage 1: assign pins to shelters respecting bedsFree via CP-SAT."""
     required = required_pin_ids or set()
@@ -70,13 +71,26 @@ def assign_shelters(
         obj_terms.append(drop_penalty * (1 - served[i]))
         for j, shelter in enumerate(shelters):
             if (i, j) in x:
-                secs = travel_seconds(
-                    pin.lat,
-                    pin.lng,
-                    shelter.lat,
-                    shelter.lng,
-                    cfg.speed_kmh,
-                    cfg.detour_factor,
+                secs = (
+                    matrix.lookup(
+                        pin.hotspot_id,
+                        shelter.id,
+                        pin.lat,
+                        pin.lng,
+                        shelter.lat,
+                        shelter.lng,
+                        cfg.speed_kmh,
+                        cfg.detour_factor,
+                    )
+                    if matrix
+                    else travel_seconds(
+                        pin.lat,
+                        pin.lng,
+                        shelter.lat,
+                        shelter.lng,
+                        cfg.speed_kmh,
+                        cfg.detour_factor,
+                    )
                 )
                 obj_terms.append(pin.urgency * secs * x[(i, j)])
 
@@ -111,10 +125,12 @@ def solve_pdp(
     config: CityConfig | None = None,
     previous_plan: dict[str, Any] | None = None,
     time_limit_seconds: int = 2,
+    travel_matrix: TravelMatrix | None = None,
 ) -> PlanResult:
     """Solve WarmRoute pickup-and-delivery routing with OR-Tools, falling back to greedy."""
     t0 = time.perf_counter()
     cfg = config or CityConfig()
+    matrix = travel_matrix or TravelMatrix.from_file()
 
     active_vehicles = [v for v in vehicles if v.status != "OFFLINE" and v.capacity > 0]
     pin_by_id = {p.id: p for p in pins}
@@ -159,6 +175,7 @@ def solve_pdp(
         shelters,
         cfg,
         required_pin_ids=set(onboard_to_veh.keys()),
+        matrix=matrix,
     )
 
     routable_onboard = [p for p in onboard_pins if p.id in shelter_map]
@@ -186,6 +203,7 @@ def solve_pdp(
     # Nodes 1..V = vehicle start locations
     # Subsequent nodes: onboard deliveries, then (pickup, delivery) pairs for open pins
     coords: list[tuple[float, float]] = [(0.0, 0.0)]
+    node_loc_ids: list[str | None] = [None]
     demands: list[int] = [0]
     service_secs: list[int] = [0]
     node_meta: list[tuple[str, str, str]] = [("depot", "", "")]
@@ -196,6 +214,7 @@ def solve_pdp(
         starts.append(len(coords))
         ends.append(0)
         coords.append((v.lat, v.lng))
+        node_loc_ids.append(v.hotspot_id or None)
         demands.append(0)
         service_secs.append(0)
         node_meta.append(("start", v.id, ""))
@@ -205,6 +224,7 @@ def solve_pdp(
         sh = shelter_map[p.id]
         d_node = len(coords)
         coords.append((sh.lat, sh.lng))
+        node_loc_ids.append(sh.id)
         demands.append(-p.headcount)
         service_secs.append(cfg.dropoff_service_sec)
         node_meta.append(("dropoff", p.id, sh.id))
@@ -217,12 +237,14 @@ def solve_pdp(
         sh = shelter_map[p.id]
         p_node = len(coords)
         coords.append((p.lat, p.lng))
+        node_loc_ids.append(p.hotspot_id)
         demands.append(p.headcount)
         service_secs.append(cfg.pickup_service_sec)
         node_meta.append(("pickup", p.id, p.hotspot_id))
 
         d_node = len(coords)
         coords.append((sh.lat, sh.lng))
+        node_loc_ids.append(sh.id)
         demands.append(-p.headcount)
         service_secs.append(cfg.dropoff_service_sec)
         node_meta.append(("dropoff", p.id, sh.id))
@@ -235,14 +257,21 @@ def solve_pdp(
     num_vehicles = len(active_vehicles)
 
     # Precompute integer travel matrix (in seconds)
-    travel_matrix = [[0] * num_nodes for _ in range(num_nodes)]
+    travel_matrix_grid = [[0] * num_nodes for _ in range(num_nodes)]
     for i in range(1, num_nodes):
         lat1, lng1 = coords[i]
         for j in range(1, num_nodes):
             if i != j:
                 lat2, lng2 = coords[j]
-                travel_matrix[i][j] = travel_seconds(
-                    lat1, lng1, lat2, lng2, cfg.speed_kmh, cfg.detour_factor
+                travel_matrix_grid[i][j] = matrix.lookup(
+                    node_loc_ids[i],
+                    node_loc_ids[j],
+                    lat1,
+                    lng1,
+                    lat2,
+                    lng2,
+                    cfg.speed_kmh,
+                    cfg.detour_factor,
                 )
 
     manager = pywrapcp.RoutingIndexManager(num_nodes, num_vehicles, starts, ends)
@@ -253,7 +282,7 @@ def solve_pdp(
         to_node = manager.IndexToNode(to_index)
         if to_node == 0:
             return 0
-        return travel_matrix[from_node][to_node]
+        return travel_matrix_grid[from_node][to_node]
 
     transit_cb_idx = routing.RegisterTransitCallback(transit_callback)
     routing.SetArcCostEvaluatorOfAllVehicles(transit_cb_idx)
@@ -264,7 +293,7 @@ def solve_pdp(
         to_node = manager.IndexToNode(to_index)
         if to_node == 0:
             return service_secs[from_node]
-        return service_secs[from_node] + travel_matrix[from_node][to_node]
+        return service_secs[from_node] + travel_matrix_grid[from_node][to_node]
 
     time_cb_idx = routing.RegisterTransitCallback(time_callback)
     routing.AddDimension(
