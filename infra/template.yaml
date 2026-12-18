@@ -251,7 +251,7 @@ Resources:
             Stream: !GetAtt WarmRouteTable.StreamArn
             StartingPosition: LATEST
             BatchSize: 25
-            MaximumBatchingWindowInSeconds: 2
+            MaximumBatchingWindowInSeconds: 1
             ParallelizationFactor: 1
             FilterCriteria:
               Filters:

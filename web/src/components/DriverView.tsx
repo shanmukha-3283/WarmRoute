@@ -58,7 +58,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-white/10 border-x border-white/10 bg-[#0F1829]">
+    <div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-white/10 border-x border-b border-white/10 bg-[#0F1829]">
       <section className="space-y-3 p-5 sm:p-6">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-slate-100">

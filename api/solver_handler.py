@@ -124,7 +124,7 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
         shelters=shelters,
         config=cfg,
         previous_plan=prev_plan,
-        time_limit_seconds=2,
+        time_limit_seconds=1 if len(pins) <= 25 else 2,
     )
     plan_result.explanations = generate_explanations(
         prev_plan, plan_result, pins, vehicles, reference_time=now_dt

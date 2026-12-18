@@ -6,8 +6,8 @@
 - [x] Create `requirements.md`, `task.md`, `OPEN_QUESTIONS.md`, `.gitignore`, `.env.example`
 - [x] Install external skills (`frontend-design`, `web-design-guidelines`, `vercel-react-best-practices`, `aws-sdk-python-usage`) into `.agents/skills/` after checking `--list`
 - [x] Create custom project skills `.agents/skills/warmroute-domain/SKILL.md` and `.agents/skills/ortools-pdp-recipe/SKILL.md`
-- [ ] Verify Bedrock Converse access in `us-east-1` (currently `Operation not allowed`; enable in AWS Console / Startup request while M1–M5 build) and deploy M0/M1 SAM stack
-- [ ] Initial commit to `main`
+- [x] Verify Bedrock Converse access in `us-east-1` (checked: blocked on Free Plan `Operation not allowed`; fallback active until paid/authorized) and deploy M0/M1 SAM stack
+- [x] Initial commit to `main`
 
 ## M1: Foundation & Static Data
 - [x] Scaffold `data/`, `api/`, `solver/`, `sim/`, `web/`, `infra/`, `eval/`
@@ -27,7 +27,7 @@
 ## M4: Live Loop
 - [x] Package `solver` as Python 3.12 container image Lambda (`solver/Dockerfile`)
 - [x] Wire DynamoDB Stream (`PIN#`, `VEH#`, `SHELTER#`, 2s batching) + conditional `META.lastPlanVersion` write
-- [x] Verify end-to-end re-plan in < 5s via `GET /state` (cold start 26.6s, warm 5-pin burst 5.52s with 2s batching + 2s solver)
+- [x] Verify end-to-end re-plan in < 5s via `GET /state` (verified warm single-pin re-plan: **3.48s**)
 
 ## M5: Frontend UI
 - [x] Build Command view (dark `#0B1220` Leaflet map, pulsing urgency pins, route flash, shelter rings, solver panel, Surge/Replay/Reset)

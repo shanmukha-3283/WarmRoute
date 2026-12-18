@@ -123,7 +123,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
     needs.includes("child");
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-white/10 border-x border-white/10 bg-[#0F1829]">
+    <div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-white/10 border-x border-b border-white/10 bg-[#0F1829]">
       <section className="p-5 sm:p-6">
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>

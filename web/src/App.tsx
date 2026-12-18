@@ -39,8 +39,24 @@ const EMPTY_STATE: FullState = {
   },
 };
 
+function getInitialTab(): TabId {
+  if (typeof window === "undefined") return "command";
+  const t = new URLSearchParams(window.location.search).get("tab");
+  if (t === "report" || t === "driver" || t === "command") return t;
+  return "command";
+}
+
 export const App: React.FC = () => {
-  const [tab, setTab] = useState<TabId>("command");
+  const [tab, setTab] = useState<TabId>(getInitialTab);
+
+  const selectTab = useCallback((next: TabId) => {
+    setTab(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", next);
+      window.history.replaceState(null, "", url.toString());
+    }
+  }, []);
   const [state, setState] = useState<FullState>(EMPTY_STATE);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -143,7 +159,7 @@ export const App: React.FC = () => {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => selectTab(item.id)}
                 className={`flex min-h-[38px] items-center gap-1.5 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-sky-300 ${
                   active
                     ? "bg-[#162238] text-sky-200"
