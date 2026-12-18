@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --wr-bg: #0b1220;
+    --wr-surface: #111b2e;
+    --wr-surface-2: #17233a;
+    --wr-ice: #7dd3fc;
+    --wr-amber: #f59e0b;
+    --wr-red: #f43f5e;
+    --wr-green: #34d399;
+    font-family: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Space Grotesk", system-ui, sans-serif;
+  }
+}
+
+.leaflet-container {
+  background: #0b1220;
+  font-family: "IBM Plex Sans", system-ui, sans-serif;
+}
+
+@keyframes wr-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 0.55;
+  }
+}
+
+@keyframes wr-route-flash {
+  0% {
+    stroke-opacity: 1;
+    stroke-width: 6;
+  }
+  50% {
+    stroke-opacity: 0.35;
+    stroke-width: 7;
+  }
+  100% {
+    stroke-opacity: 0.92;
+    stroke-width: 3.5;
+  }
+}
+
+.wr-pin-pulse {
+  animation: wr-pulse 1.9s ease-in-out infinite;
+}
+
+.wr-route-changed {
+  animation: wr-route-flash 1.1s ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-pin-pulse,
+  .wr-route-changed {
+    animation: none !important;
+  }
+}
