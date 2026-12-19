@@ -186,8 +186,18 @@ export const BriefingResponseSchema = z.object({
       eventBus: z.string(),
       alertTopicConfigured: z.boolean(),
       solverDlq: z.string(),
+      dlqDepth: z.number().int().nullable().optional(),
+      trafficMultiplier: z.number().optional(),
       cloudWatchNamespace: z.string(),
       bedrockModelId: z.string(),
+      bedrockStatus: z.string().optional(),
+      replanMetrics: z
+        .object({
+          solveMs: z.number().optional(),
+          routeChurn: z.number().int().optional(),
+          unservedCount: z.number().int().optional(),
+        })
+        .optional(),
     })
     .optional(),
 });
@@ -209,12 +219,22 @@ export const AgentProposalSchema = z.object({
 });
 export type AgentProposal = z.infer<typeof AgentProposalSchema>;
 
+export const AgentAuditEntrySchema = z.object({
+  at: z.string(),
+  proposalId: z.string(),
+  kind: z.string().default(""),
+  title: z.string().default(""),
+  decision: z.string(),
+});
+export type AgentAuditEntry = z.infer<typeof AgentAuditEntrySchema>;
+
 export const AgentStateSchema = z.object({
   planVersion: z.number().int().min(0),
   updatedAt: z.string().optional(),
   engine: z.string().default("deterministic_agent"),
   trace: z.array(z.string()).default([]),
   proposals: z.array(AgentProposalSchema).default([]),
+  auditLog: z.array(AgentAuditEntrySchema).default([]),
 });
 export type AgentState = z.infer<typeof AgentStateSchema>;
 
@@ -227,6 +247,7 @@ export const ForecastZoneSchema = z.object({
   riskScore: z.number().int().min(0).max(100),
   level: z.enum(["HIGH", "ELEVATED", "MODERATE"]),
   activePins: z.number().int().min(0).default(0),
+  expectedArrivals2h: z.number().optional(),
 });
 export type ForecastZone = z.infer<typeof ForecastZoneSchema>;
 
@@ -234,11 +255,24 @@ export const ForecastResponseSchema = z.object({
   generatedAt: z.string(),
   weather: z.object({
     tempC: z.number(),
+    feelsLikeC: z.number().optional(),
     minTempC: z.number().optional(),
     windKmh: z.number(),
+    humidity: z.number().optional(),
+    weatherCode: z.number().int().optional(),
+    fog: z.boolean().optional(),
     source: z.string(),
   }),
+  trafficMultiplier: z.number().optional(),
   recommendedStaging: ForecastZoneSchema.nullable().optional(),
+  monteCarlo: z
+    .object({
+      trials: z.number().int(),
+      expectedArrivalsNext2h: z.number(),
+      stagingConfidence: z.number().int(),
+      topZoneId: z.string().optional(),
+    })
+    .optional(),
   hotZones: z.array(ForecastZoneSchema).default([]),
   allZonesCount: z.number().int().default(40),
 });

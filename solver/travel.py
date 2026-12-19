@@ -27,6 +27,20 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return EARTH_RADIUS_KM * c
 
 
+def traffic_multiplier_for_hour(ist_hour: int | None) -> float:
+    """Estimate Delhi road congestion multiplier by IST hour (0..23)."""
+    if ist_hour is None:
+        return 1.0
+    hour = ist_hour % 24
+    if 22 <= hour or hour <= 5:
+        return 0.90  # late-night free flow
+    if 18 <= hour <= 21:
+        return 1.28  # evening peak
+    if 8 <= hour <= 11:
+        return 1.22  # morning rush
+    return 1.05
+
+
 def travel_seconds(
     lat1: float,
     lng1: float,
@@ -70,11 +84,20 @@ class TravelMatrix:
         lng2: float,
         speed_kmh: float = 25.0,
         detour_factor: float = 1.3,
+        ist_hour: int | None = None,
     ) -> int:
+        base: int
         if from_id and to_id:
             if from_id == to_id:
                 return 0
             row = self.seconds.get(from_id)
             if row and to_id in row:
-                return int(row[to_id])
-        return travel_seconds(lat1, lng1, lat2, lng2, speed_kmh, detour_factor)
+                base = int(row[to_id])
+            else:
+                base = travel_seconds(lat1, lng1, lat2, lng2, speed_kmh, detour_factor)
+        else:
+            base = travel_seconds(lat1, lng1, lat2, lng2, speed_kmh, detour_factor)
+        if base <= 0:
+            return 0
+        mult = traffic_multiplier_for_hour(ist_hour)
+        return max(1, int(round(base * mult)))

@@ -1,28 +1,37 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 
+/* Bind Tailwind v4 dark: variant strictly to our [data-theme="dark"] toggle */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @layer base {
   :root {
-    --wr-bg: #f4f7fb;
+    --wr-bg: #f3f6fa;
     --wr-surface: rgba(255, 255, 255, 0.94);
     --wr-surface-solid: #ffffff;
-    --wr-surface-muted: #f1f5f9;
+    --wr-surface-muted: #edf2f7;
     --wr-border: rgba(15, 23, 42, 0.11);
     --wr-ink: #0f172a;
     --wr-ink-muted: #475569;
     --wr-primary: #0284c7;
+    --wr-critical: #e11d48;
+    --wr-urgent: #d97706;
+    --wr-safe: #059669;
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   }
 
   html[data-theme="dark"] {
-    --wr-bg: #0b1220;
-    --wr-surface: rgba(15, 23, 42, 0.92);
-    --wr-surface-solid: #0f172a;
-    --wr-surface-muted: #1e293b;
-    --wr-border: rgba(148, 163, 184, 0.2);
+    --wr-bg: #09111f;
+    --wr-surface: rgba(15, 26, 45, 0.93);
+    --wr-surface-solid: #0f1a2d;
+    --wr-surface-muted: #18263d;
+    --wr-border: rgba(148, 163, 184, 0.22);
     --wr-ink: #f1f5f9;
     --wr-ink-muted: #94a3b8;
     --wr-primary: #38bdf8;
+    --wr-critical: #fb7185;
+    --wr-urgent: #fbbf24;
+    --wr-safe: #34d399;
     color-scheme: dark;
   }
 
@@ -60,9 +69,9 @@
 
 .leaflet-bar {
   border: 1px solid var(--wr-border) !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14) !important;
 }
 
 .leaflet-bar a {
@@ -95,7 +104,7 @@
   background: var(--wr-surface-solid) !important;
   color: var(--wr-ink) !important;
   border: 1px solid var(--wr-border);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18) !important;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22) !important;
 }
 
 .leaflet-popup-close-button {
@@ -108,8 +117,23 @@
     opacity: 0.98;
   }
   50% {
-    transform: scale(1.2);
-    opacity: 0.72;
+    transform: scale(1.18);
+    opacity: 0.75;
+  }
+}
+
+@keyframes wr-beacon {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.22);
+    opacity: 0.15;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
   }
 }
 
@@ -123,13 +147,17 @@
     stroke-width: 7.5;
   }
   100% {
-    stroke-opacity: 0.95;
-    stroke-width: 3.5;
+    stroke-opacity: 0.96;
+    stroke-width: 3.4;
   }
 }
 
 .wr-pin-pulse {
   animation: wr-pulse 2s ease-in-out infinite;
+}
+
+.wr-staging-beacon {
+  animation: wr-beacon 2.4s ease-out infinite;
 }
 
 .wr-route-changed {
@@ -138,6 +166,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .wr-pin-pulse,
+  .wr-staging-beacon,
   .wr-route-changed {
     animation: none !important;
   }

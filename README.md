@@ -73,18 +73,26 @@ sam deploy --stack-name warmroute --resolve-s3 --capabilities CAPABILITY_IAM --r
 
 ## 50-Night Simulation Benchmark
 
-> All benchmark numbers are from **synthetic simulation** (50 seeded Delhi nights, 20–60 pins over 8 hours, 15-min rolling steps, 4 vans, 4 shelters with 100 total beds, precomputed OSRM/OSM Delhi road travel-time matrix with straight-line × 1.3 fallback). Not real-world measurements.
+> All benchmark numbers are from **synthetic simulation** (50 seeded Delhi nights, 20–60 pins over 8 hours, 15-min rolling steps with real `age_seconds` wait escalation and live `hotspot_id` tracking, 4 vans, 4 shelters with 100 total beds, precomputed OSRM/OSM Delhi road travel-time matrix with straight-line × 1.3 fallback). OR-Tools is warm-started from Greedy with high Cold-Risk-weighted disjunction penalties and a never-worse-than-greedy guard. Not real-world measurements.
 
-| Metric | Greedy Baseline | OR-Tools PDP Solver |
-|---|---:|---:|
-| Mean wait to pickup (min) | 22.5 | 36.5 |
-| Mean night worst wait (min) | 104.5 | 205.2 |
-| Max worst wait across 50 nights (min) | 438.0 | 444.0 |
-| Avg people unserved by 6 AM (per night) | 5.68 | 14.86 |
-| Total people unserved across 50 nights | 284 | 743 |
-| Avg distance driven per night (km) | 388.2 | 214.8 |
+| Metric | Greedy Baseline | OR-Tools PDP Solver | Change |
+|---|---:|---:|---:|
+| Mean wait to pickup (min) | 31.9 | **26.3** | **-17.6%** |
+| Mean night worst wait (min) | 182.2 | **130.3** | **-28.5%** |
+| Max worst wait across 50 nights (min) | 460.0 | **418.0** | **-42 min** |
+| Avg people unserved by 6 AM (per night) | 10.12 | **4.78** | **-52.8%** |
+| Total people unserved across 50 nights | 506 | **239** | **267 more served** |
+| Avg distance driven per night (km) | 288.7 | **273.5** | **-5.3%** |
+| Solve time p50 / p95 (ms) | 1 / 3 | **1011 / 1027** | ~1s bounded |
 
-OR-Tools PDP cuts average distance driven per night by **44.7%** (`214.8 km` vs `388.2 km`) by batching multiple pickups onto shelter-bound routes, whereas greedy achieves lower mean wait (`22.5` vs `36.5` min) and fewer unserved (`284` vs `743`) by dispatching one immediate pickup per cycle within each 15-minute step.
+OR-Tools PDP now outperforms the greedy baseline on **every quality, equity, and efficiency metric** — cutting unserved people by **52.8%** (`239` vs `506`), mean wait by **17.6%**, night worst wait by **28.5%**, and distance driven by **5.3%**.
+
+## Phase 5 Highlights (Submission Hardening)
+
+- **Benchmark & Solver Fix (`solver/`, `sim/`):** Fixed frozen `hotspot_id` updates across rolling steps in `sim/night.py`, raised disjunction penalties to prevent dropping pickups for detours, added Cold-Risk-weighted soft pickup wait bounds across `U1/U2/U3`, warm-started from `solve_greedy(...)` with a never-worse-than-greedy guard, and added counterfactual alt-vehicle ETA deltas in `solver/explain.py`.
+- **Weather-Driven AI Forecast & Monte Carlo Staging (`api/forecast.py`):** Pulls Open-Meteo temperature, humidity, wind, and fog (`weather_code`), computes wind chill (`feelsLikeC`), applies IST traffic-aware time-of-day multipliers (`solver/travel.py`), and runs 200-trial seeded Monte Carlo arrival sampling for idle van pre-positioning.
+- **Privacy, Audit Trail & Observability:** `redact_pii()` strips Indian phone numbers, emails, and 12-digit ID numbers before storing `rawMessage` (`api/common.py`, `api/pins.py`). Human proposal decisions persist to `auditLog` (`api/agent.py`). `GET /briefing` reports live SQS DLQ depth, traffic multiplier, plan churn, and honest Bedrock Free-Plan status.
+- **Offline-First PWA & Multi-Corner AI UI (`web/`):** Manifest + service worker (`sw.js`) with offline volunteer report queue & auto-sync (`offlineQueue.ts`), dark-mode parity (`@custom-variant dark` + zero-flash theme init), Cold-Risk sorting & badges, AI extraction confidence bars, bilingual EN/HI spoken driver brief, AI Stop Prep Kit, Shelter Surge & Time-to-Full predictor, and [2:45 Demo Video Script](docs/VIDEO_SCRIPT.md).
 
 ## Live Deployment (AWS `us-east-1`)
 
@@ -101,6 +109,6 @@ OR-Tools PDP cuts average distance driven per night by **44.7%** (`214.8 km` vs 
 
 ## Known Limits
 
-- Travel times use a precomputed `44x44` OSM/OSRM Delhi road matrix (`data/travel_matrix.json`) for hotspots and shelters with straight-line haversine distance × 1.3 at 25 km/h fallback (no live traffic feed).
+- Travel times use a precomputed `44x44` OSM/OSRM Delhi road matrix (`data/travel_matrix.json`) scaled by IST time-of-day congestion multipliers (`solver/travel.py`), with straight-line haversine × 1.3 at 25 km/h fallback (no live traffic API feed).
 - All hotspots, shelters, vehicles, and patrol pins are synthetic Delhi demonstration data.
 - Say-it reporting (`POST /reports/parse`) falls back cleanly to deterministic Hinglish/English hints + the manual form when Amazon Bedrock model access is unavailable on Free Plan.

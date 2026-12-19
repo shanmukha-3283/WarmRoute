@@ -34,6 +34,7 @@ class NightStats:
     worst_wait_min: float
     unserved_people: int
     km_driven: float
+    solve_ms_samples: tuple[int, ...] = ()
 
 
 def load_city_fixtures() -> tuple[CityConfig, list[dict], list[Shelter], list[Vehicle]]:
@@ -122,6 +123,7 @@ def simulate_night(
     delivered_pins: set[str] = set()
     km_driven = 0.0
     prev_plan: dict | None = None
+    solve_ms_samples: list[int] = []
 
     solve_fn: Callable[..., PlanResult]
     if strategy == "greedy":
@@ -144,20 +146,41 @@ def simulate_night(
         if not active_pins:
             continue
 
+        # Update rolling wait age_seconds so Cold-Risk wait escalation activates realistically
+        aged_pins: list[Pin] = []
+        for pid, p in active_pins.items():
+            age_sec = max(0, (now_min - pin_events[pid].arrival_min) * 60)
+            aged_pins.append(
+                Pin(
+                    id=p.id,
+                    hotspot_id=p.hotspot_id,
+                    lat=p.lat,
+                    lng=p.lng,
+                    headcount=p.headcount,
+                    urgency=p.urgency,
+                    status=p.status,
+                    reported_at=p.reported_at,
+                    age_seconds=age_sec,
+                    needs=p.needs,
+                )
+            )
+
         # 2. Plan from current state
         plan = solve_fn(
-            list(active_pins.values()),
+            aged_pins,
             list(vehicles.values()),
             list(shelters.values()),
             cfg,
             previous_plan=prev_plan if new_arrival or prev_plan else None,
         )
+        solve_ms_samples.append(int(plan.metrics.solve_ms))
         prev_plan = plan.to_dict()
 
         # 3. Advance simulation by step_minutes along each vehicle's planned stops
         for route in plan.routes:
             veh = vehicles[route.vehicle_id]
             cur_lat, cur_lng = veh.lat, veh.lng
+            cur_loc_id = veh.hotspot_id
             onboard = list(veh.onboard)
 
             for stop in route.stops:
@@ -169,6 +192,7 @@ def simulate_night(
                         t_lat, t_lng = hs_map[stop.hotspot_id]
                         km_driven += haversine_km(cur_lat, cur_lng, t_lat, t_lng) * cfg.detour_factor
                         cur_lat, cur_lng = t_lat, t_lng
+                        cur_loc_id = stop.hotspot_id
                         picked_up_at[p.id] = max(
                             pin_events[p.id].arrival_min, now_min + stop.eta_minutes
                         )
@@ -188,6 +212,7 @@ def simulate_night(
                         t_lat, t_lng = sh_coords[stop.shelter_id]
                         km_driven += haversine_km(cur_lat, cur_lng, t_lat, t_lng) * cfg.detour_factor
                         cur_lat, cur_lng = t_lat, t_lng
+                        cur_loc_id = stop.shelter_id
                         if p.id in onboard:
                             onboard.remove(p.id)
                         sh = shelters[stop.shelter_id]
@@ -209,7 +234,7 @@ def simulate_night(
                 capacity=veh.capacity,
                 lat=cur_lat,
                 lng=cur_lng,
-                hotspot_id=veh.hotspot_id,
+                hotspot_id=cur_loc_id,
                 onboard=tuple(onboard),
                 status="EN_ROUTE" if onboard else "IDLE",
             )
@@ -235,4 +260,5 @@ def simulate_night(
         worst_wait_min=worst_wait,
         unserved_people=unserved_people,
         km_driven=km_driven,
+        solve_ms_samples=tuple(solve_ms_samples),
     )

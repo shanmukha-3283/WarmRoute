@@ -1,0 +1,17 @@
+{
+  "name": "WarmRoute — Cold-Wave Dispatch",
+  "short_name": "WarmRoute",
+  "description": "Cold-wave patrol dispatch, volunteer reporting, driver routing, and shelter bed kiosk.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09111f",
+  "theme_color": "#0284c7",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -362,10 +362,13 @@ def run_agent_cycle(
     hotspots = load_hotspots_map()
 
     existing_decisions: dict[str, str] = {}
+    audit_log: list[dict[str, Any]] = []
     if preserve_decisions:
         existing_doc = tbl.get_item(Key={"pk": pk, "sk": "AGENT#LATEST"}).get("Item")
         if existing_doc:
-            for p in from_dynamodb(existing_doc).get("proposals", []):
+            clean_existing = from_dynamodb(existing_doc)
+            audit_log = list(clean_existing.get("auditLog", []))[-25:]
+            for p in clean_existing.get("proposals", []):
                 pid = str(p.get("id", ""))
                 st = str(p.get("status", "PENDING"))
                 if st in ("APPROVED", "DISMISSED"):
@@ -388,6 +391,7 @@ def run_agent_cycle(
         "engine": engine,
         "trace": trace,
         "proposals": final_proposals,
+        "auditLog": audit_log,
     }
     tbl.put_item(Item=record)
     return {k: v for k, v in record.items() if k not in ("pk", "sk")}
@@ -720,6 +724,17 @@ def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
                 p["status"] = new_status
 
         updated_at = now_iso()
+        audit_log = list(clean_doc.get("auditLog", []))
+        audit_log.append(
+            {
+                "at": updated_at,
+                "proposalId": action_id,
+                "kind": str(target.get("kind", "")),
+                "title": str(target.get("title", action_id)),
+                "decision": req.decision,
+            }
+        )
+        audit_log = audit_log[-25:]
         table.put_item(
             Item={
                 "pk": pk,
@@ -729,6 +744,7 @@ def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
                 "engine": str(clean_doc.get("engine", "deterministic_agent")),
                 "trace": list(clean_doc.get("trace", [])),
                 "proposals": proposals,
+                "auditLog": audit_log,
             }
         )
         return json_response(
@@ -739,6 +755,7 @@ def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
                 "engine": str(clean_doc.get("engine", "deterministic_agent")),
                 "trace": list(clean_doc.get("trace", [])),
                 "proposals": proposals,
+                "auditLog": audit_log,
             },
         )
 

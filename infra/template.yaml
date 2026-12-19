@@ -311,6 +311,12 @@ Resources:
         - Statement:
             - Effect: Allow
               Action:
+                - sqs:GetQueueUrl
+                - sqs:GetQueueAttributes
+              Resource: !GetAtt WarmRouteSolverDLQ.Arn
+        - Statement:
+            - Effect: Allow
+              Action:
                 - bedrock:InvokeModel
               Resource:
                 - !Sub 'arn:aws:bedrock:${BedrockRegion}::foundation-model/*'

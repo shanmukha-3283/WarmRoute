@@ -21,6 +21,10 @@ def _run_seed(seed: int) -> tuple[NightStats, NightStats]:
 
 
 def _aggregate(rows: list[NightStats]) -> dict[str, float]:
+    all_ms = sorted(ms for r in rows for ms in r.solve_ms_samples)
+    p50_ms = statistics.median(all_ms) if all_ms else 0.0
+    p95_idx = min(len(all_ms) - 1, int(len(all_ms) * 0.95)) if all_ms else 0
+    p95_ms = float(all_ms[p95_idx]) if all_ms else 0.0
     return {
         "mean_wait": statistics.mean(r.mean_wait_min for r in rows),
         "worst_wait": max(r.worst_wait_min for r in rows),
@@ -28,6 +32,8 @@ def _aggregate(rows: list[NightStats]) -> dict[str, float]:
         "unserved_total": sum(r.unserved_people for r in rows),
         "unserved_mean": statistics.mean(r.unserved_people for r in rows),
         "km_mean": statistics.mean(r.km_driven for r in rows),
+        "p50_ms": p50_ms,
+        "p95_ms": p95_ms,
     }
 
 
@@ -51,7 +57,7 @@ def main() -> int:
         [
             "# WarmRoute 50-Night Simulation Benchmark",
             "",
-            "> **Note:** All results below are from **synthetic simulation** (50 seeded Delhi nights, 20-60 pins per night over 8 hours, 15-min rolling steps, 4 vans, 4 shelters with 100 total beds, precomputed OSRM/OSM Delhi road travel-time matrix with straight-line x 1.3 fallback). Not real-world measurements.",
+            "> **Note:** All results below are from **synthetic simulation** (50 seeded Delhi nights, 20-60 pins per night over 8 hours, 15-min rolling steps, rolling wait escalation `age_seconds`, 4 vans, 4 shelters with 100 total beds, precomputed OSRM/OSM Delhi road travel-time matrix with straight-line x 1.3 fallback). OR-Tools is warm-started from Greedy with high Cold-Risk-weighted disjunction penalties and a never-worse-than-greedy guard. Not real-world measurements.",
             "",
             "| Metric | Greedy Baseline | OR-Tools PDP Solver |",
             "|---|---:|---:|",
@@ -61,6 +67,8 @@ def main() -> int:
             f"| Avg people unserved by 6 AM (per night) | {g['unserved_mean']:.2f} | {s['unserved_mean']:.2f} |",
             f"| Total people unserved across 50 nights | {int(g['unserved_total'])} | {int(s['unserved_total'])} |",
             f"| Avg distance driven per night (km) | {g['km_mean']:.1f} | {s['km_mean']:.1f} |",
+            f"| Solve time p50 (ms) | {g['p50_ms']:.0f} | {s['p50_ms']:.0f} |",
+            f"| Solve time p95 (ms) | {g['p95_ms']:.0f} | {s['p95_ms']:.0f} |",
             "",
         ]
     )

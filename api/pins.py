@@ -19,6 +19,7 @@ from api.common import (
     load_hotspots_map,
     now_iso,
     parse_body,
+    redact_pii,
     ttl_epoch,
 )
 
@@ -94,13 +95,16 @@ def _create_pin(event: dict[str, Any], table, plan_version: int) -> dict[str, An
         "confirmed": True,
         "ttl": ttl_epoch(24),
     }
+    pii_redacted = False
     if req.rawMessage:
-        item["rawMessage"] = req.rawMessage[:500]
+        clean_msg, pii_redacted = redact_pii(req.rawMessage[:500])
+        item["rawMessage"] = clean_msg
 
     table.put_item(Item=item)
 
     response_pin = {k: v for k, v in item.items() if k not in ("pk", "sk", "ttl")}
     response_pin["planVersion"] = plan_version
+    response_pin["piiRedacted"] = pii_redacted
     return json_response(201, response_pin)
 
 

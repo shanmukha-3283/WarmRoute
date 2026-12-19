@@ -10,6 +10,7 @@ import {
   PackageCheck,
   Radio,
   ShieldAlert,
+  Sparkles,
   Truck,
   UserX,
   Volume2,
@@ -22,6 +23,7 @@ import {
   Tooltip,
   useMap,
 } from "react-leaflet";
+import { buildBilingualBrief, computePinColdRisk, computeStopPrepKit, formatWaitDuration } from "../lib/ai";
 import {
   fetchBriefing,
   updatePinStatus,
@@ -29,12 +31,21 @@ import {
   updateVehicleLocation,
   updateVehicleStatus,
 } from "../lib/api";
-import { DriverBrief, FullState, Hotspot } from "../lib/schemas";
+import {
+  DriverBrief,
+  ForecastResponse,
+  FullState,
+  Hotspot,
+  Shelter,
+} from "../lib/schemas";
+import { DelhiWeather } from "../lib/weather";
 
 interface DriverViewProps {
   state: FullState;
   hotspotsById: Map<string, Hotspot>;
   theme: "light" | "dark";
+  weather?: DelhiWeather | null;
+  forecast?: ForecastResponse | null;
   initialVehicleId?: string | null;
   locked?: boolean;
   onActionComplete: () => void;
@@ -62,6 +73,8 @@ export const DriverView: React.FC<DriverViewProps> = ({
   state,
   hotspotsById,
   theme,
+  weather = null,
+  forecast = null,
   initialVehicleId = null,
   locked = false,
   onActionComplete,
@@ -75,8 +88,11 @@ export const DriverView: React.FC<DriverViewProps> = ({
   const [showQueue, setShowQueue] = useState(false);
   const [showIssues, setShowIssues] = useState(false);
   const [gpsLive, setGpsLive] = useState(false);
+  const [speechLang, setSpeechLang] = useState<"en" | "hi">("en");
+  const [autoSpeak, setAutoSpeak] = useState(false);
   const [briefs, setBriefs] = useState<DriverBrief[]>([]);
   const lastPingRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastSpokenStopRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialVehicleId) {
@@ -93,9 +109,21 @@ export const DriverView: React.FC<DriverViewProps> = ({
   const vehicle =
     state.vehicles.find((v) => v.id === selectedVehicleId) ?? state.vehicles[0];
   const route = state.plan.routes.find((r) => r.vehicleId === vehicle?.id);
-  const pinsById = new Map(state.pins.map((p) => [p.id, p]));
-  const sheltersById = new Map(state.shelters.map((s) => [s.id, s]));
+  const pinsById = useMemo(
+    () => new Map(state.pins.map((p) => [p.id, p])),
+    [state.pins]
+  );
+  const sheltersById = useMemo(() => {
+    const m = new Map<string, Shelter>();
+    for (const s of state.shelters) m.set(s.id, s);
+    return m;
+  }, [state.shelters]);
   const crewBrief = briefs.find((b) => b.vehicleId === vehicle?.id);
+
+  const aiBriefText = useMemo(
+    () => buildBilingualBrief(vehicle, route, hotspotsById, sheltersById, speechLang),
+    [vehicle, route, hotspotsById, sheltersById, speechLang]
+  );
 
   // Live 45s GPS location ping while On Duty (only writes if moved > 150m)
   useEffect(() => {
@@ -168,6 +196,25 @@ export const DriverView: React.FC<DriverViewProps> = ({
     return pts;
   }, [vehicle, pendingStops]);
 
+  const handleSpeakRoute = (textOverride?: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(textOverride ?? aiBriefText);
+    utter.lang = speechLang === "hi" ? "hi-IN" : "en-IN";
+    utter.rate = 1.0;
+    window.speechSynthesis.speak(utter);
+  };
+
+  // Optional hands-free announcement when next stop changes
+  useEffect(() => {
+    if (!autoSpeak || !nextStop) return;
+    const key = `${vehicle?.id}:${nextStop.type}:${nextStop.pinId}`;
+    if (lastSpokenStopRef.current && lastSpokenStopRef.current !== key) {
+      handleSpeakRoute();
+    }
+    lastSpokenStopRef.current = key;
+  }, [autoSpeak, nextStop?.pinId, nextStop?.type, vehicle?.id]);
+
   const handleStopAction = async (
     pinId: string,
     status: "PICKED_UP" | "DELIVERED" | "BLANKET_DROPPED" | "NOT_FOUND"
@@ -219,24 +266,6 @@ export const DriverView: React.FC<DriverViewProps> = ({
     }
   };
 
-  const handleSpeakRoute = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const spoken = nextStop
-      ? (() => {
-          const pin = pinsById.get(nextStop.pinId);
-          const loc = resolveStopLocation(nextStop);
-          const verb = nextStop.type === "pickup" ? "Pick up" : "Drop off at";
-          const people = pin ? `${pin.headcount} ${pin.headcount === 1 ? "person" : "people"}` : "";
-          return `${vehicle?.name ?? "Patrol van"}. Next stop: ${verb} ${loc.name} in ${nextStop.etaMinutes} minutes. ${people}.`;
-        })()
-      : crewBrief?.text ?? `${vehicle?.name ?? "Patrol van"} standing by with no pending stops.`;
-    const utter = new SpeechSynthesisUtterance(spoken);
-    utter.lang = "en-IN";
-    utter.rate = 1.0;
-    window.speechSynthesis.speak(utter);
-  };
-
   const handleCopyDriverLink = async () => {
     if (!vehicle || typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -248,7 +277,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
-      // Clipboard blocked in non-HTTPS contexts
+      // Clipboard blocked
     }
   };
 
@@ -271,7 +300,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
       {/* Rapido-Style Top Duty Pill Bar */}
       <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] px-4 py-3 shadow-sm">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0284C7]/12 text-[#0284C7]">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0284C7]/12 text-[#0284C7] dark:text-[#38BDF8]">
             <Truck className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
@@ -292,7 +321,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
               onClick={() => void handleCopyDriverLink()}
               className="flex min-h-[36px] items-center gap-1 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 text-xs font-semibold hover:border-[#0284C7]"
             >
-              <Copy className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+              <Copy className="h-3.5 w-3.5 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
               {copiedLink ? "Copied" : "Link"}
             </button>
           )}
@@ -380,28 +409,54 @@ export const DriverView: React.FC<DriverViewProps> = ({
               })()}
           </MapContainer>
 
-          <button
-            type="button"
-            onClick={handleSpeakRoute}
-            aria-label="Speak next stop aloud"
-            className="absolute right-2.5 bottom-2.5 z-[400] flex min-h-[38px] items-center gap-1.5 rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3 text-xs font-semibold shadow-md backdrop-blur-md hover:border-[#0284C7]"
-          >
-            <Volume2 className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
-            Speak Brief
-          </button>
+          <div className="absolute right-2.5 bottom-2.5 z-[400] flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSpeechLang((l) => (l === "en" ? "hi" : "en"))}
+              className="flex min-h-[36px] items-center rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface)] px-2.5 text-[11px] font-bold shadow-md backdrop-blur-md"
+            >
+              {speechLang === "en" ? "EN" : "HI"}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSpeakRoute()}
+              aria-label="Speak next stop aloud"
+              className="flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3 text-xs font-semibold shadow-md backdrop-blur-md hover:border-[#0284C7]"
+            >
+              <Volume2 className="h-3.5 w-3.5 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
+              Speak Brief
+            </button>
+          </div>
         </div>
       )}
+
+      {/* AI Co-Pilot Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] px-3.5 py-2 text-xs">
+        <span className="flex min-w-0 flex-1 items-start gap-1.5 text-[var(--wr-ink-muted)]">
+          <Radio className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
+          <span className="break-words font-medium leading-snug text-[var(--wr-ink)]">{aiBriefText}</span>
+        </span>
+        <label className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--wr-ink-muted)]">
+          <input
+            type="checkbox"
+            checked={autoSpeak}
+            onChange={(e) => setAutoSpeak(e.target.checked)}
+            className="accent-[#0284C7]"
+          />
+          Auto-speak
+        </label>
+      </div>
 
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700"
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-200"
         >
           {errorMsg}
         </div>
       )}
 
-      {/* Pinned Bottom Sheet Hero Card */}
+      {/* Pinned Hero Card */}
       {!nextStop ? (
         <section className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-6 text-center shadow-sm">
           <p className="font-display text-base font-bold">
@@ -409,7 +464,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
           </p>
           {crewBrief && (
             <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-[var(--wr-ink-muted)]">
-              <Radio className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+              <Radio className="h-3.5 w-3.5 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
               {crewBrief.text}
             </p>
           )}
@@ -429,6 +484,10 @@ export const DriverView: React.FC<DriverViewProps> = ({
             vehicle && loc.lat !== undefined && loc.lng !== undefined
               ? approxKm(vehicle.lat, vehicle.lng, loc.lat, loc.lng).toFixed(1)
               : null;
+          const prepKit = computeStopPrepKit(pin);
+          const risk = pin
+            ? computePinColdRisk(pin, weather, forecast, state.serverTime)
+            : null;
 
           return (
             <section
@@ -439,13 +498,13 @@ export const DriverView: React.FC<DriverViewProps> = ({
                 <span
                   className={`rounded-lg px-2.5 py-1 text-xs font-bold uppercase tracking-wide ${
                     isPickup
-                      ? "bg-amber-500/15 text-amber-800"
-                      : "bg-emerald-500/15 text-emerald-800"
+                      ? "bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                      : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
                   }`}
                 >
                   {isPickup ? "Pick Up Stop" : "Shelter Drop"}
                 </span>
-                <span className="font-mono-num text-xs font-bold text-[#0284C7]">
+                <span className="font-mono-num text-xs font-bold text-[#0284C7] dark:text-[#38BDF8]">
                   {nextStop.etaMinutes} min{distKm ? ` · ${distKm} km` : ""}
                 </span>
               </div>
@@ -459,23 +518,46 @@ export const DriverView: React.FC<DriverViewProps> = ({
                     <span className="rounded-md bg-[var(--wr-surface-muted)] px-2.5 py-1 font-semibold">
                       {pin.headcount} {pin.headcount === 1 ? "person" : "people"}
                     </span>
+                    {risk && (
+                      <span
+                        className={`font-mono-num rounded-md px-2 py-1 font-bold ${
+                          risk.level === "CRITICAL"
+                            ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                            : "bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                        }`}
+                      >
+                        Cold Risk {risk.score} · {formatWaitDuration(risk.waitMinutes)} wait
+                      </span>
+                    )}
                     {pin.urgency === 3 && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2.5 py-1 font-bold text-rose-700">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-1 font-bold text-rose-700 dark:text-rose-300">
                         <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                         Priority
                       </span>
                     )}
-                    {pin.needs.map((need) => (
-                      <span
-                        key={need}
-                        className="rounded-md border border-[var(--wr-border)] px-2 py-0.5 capitalize text-[var(--wr-ink-muted)]"
-                      >
-                        {need}
-                      </span>
-                    ))}
                   </div>
                 )}
               </div>
+
+              {/* AI Stop Prep Kit */}
+              {isPickup && prepKit.length > 0 && (
+                <div className="rounded-xl border border-[#0284C7]/25 bg-[#0284C7]/6 p-2.5">
+                  <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
+                    <Sparkles className="h-3 w-3" aria-hidden="true" />
+                    AI Stop Prep Kit
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {prepKit.map((item) => (
+                      <span
+                        key={item}
+                        className="rounded-md bg-[var(--wr-surface-solid)] px-2 py-1 text-[11px] font-medium"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Seat load bar */}
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--wr-surface-muted)]">
@@ -507,7 +589,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
                     aria-label="Open Google Maps"
                     className="flex min-h-[50px] items-center justify-center gap-1.5 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3.5 text-xs font-bold text-[var(--wr-ink)] hover:border-[#0284C7]"
                   >
-                    <Navigation className="h-4 w-4 text-[#0284C7]" aria-hidden="true" />
+                    <Navigation className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
                     Maps
                   </a>
                 )}
@@ -552,7 +634,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
                           type="button"
                           disabled={busyKey !== null}
                           onClick={() => void handleMarkShelterFull(nextStop.shelterId as string)}
-                          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-bold text-rose-700 sm:col-span-2"
+                          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-bold text-rose-700 sm:col-span-2 dark:text-rose-200"
                         >
                           <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
                           Shelter Full — Re-route Van

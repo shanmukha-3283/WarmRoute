@@ -87,3 +87,64 @@ def test_what_if_copilot_and_mcp_rpc(monkeypatch) -> None:
     assert call_reply is not None
     text = call_reply["result"]["content"][0]["text"]
     assert "Taking Van Alpha (V1) offline" in text
+
+
+def test_pii_redaction_and_forecast_enhancements(monkeypatch) -> None:
+    from api.common import redact_pii
+    from solver.travel import traffic_multiplier_for_hour
+
+    cleaned, hit = redact_pii(
+        "Call +91 9876543210 or mail help@example.org ID 1234 5678 9012"
+    )
+    assert hit is True
+    assert "9876543210" not in cleaned
+    assert "help@example.org" not in cleaned
+    assert "1234 5678 9012" not in cleaned
+    assert "[REDACTED_PHONE]" in cleaned
+    assert "[REDACTED_EMAIL]" in cleaned
+    assert "[REDACTED_ID]" in cleaned
+
+    assert forecast_mod.compute_wind_chill_c(6.0, 12.0) < 6.0
+    assert forecast_mod.is_foggy(45, 70.0, 12.0) is True
+    assert traffic_multiplier_for_hour(2) == 0.90
+    assert traffic_multiplier_for_hour(19) == 1.28
+
+    tbl = _InMemoryTable()
+    monkeypatch.setattr(pins_mod, "get_table", lambda: tbl)
+    monkeypatch.setattr(forecast_mod, "get_table", lambda: tbl)
+    monkeypatch.setattr(
+        forecast_mod,
+        "fetch_delhi_weather",
+        lambda: {
+            "tempC": 6.0,
+            "feelsLikeC": 3.5,
+            "minTempC": 4.0,
+            "windKmh": 12.0,
+            "humidity": 90.0,
+            "weatherCode": 45,
+            "fog": True,
+            "source": "test",
+        },
+    )
+    pin_resp = pins_mod.handler(
+        {
+            "requestContext": {"http": {"method": "POST"}},
+            "body": json.dumps(
+                {
+                    "hotspotId": "H001",
+                    "headcount": 2,
+                    "urgency": 3,
+                    "rawMessage": "3 log station ke paas call 9876543210",
+                }
+            ),
+        }
+    )
+    assert pin_resp["statusCode"] == 201
+    pin_body = json.loads(pin_resp["body"])
+    assert pin_body["piiRedacted"] is True
+    assert "9876543210" not in pin_body["rawMessage"]
+
+    fc_body = json.loads(forecast_mod.handler({})["body"])
+    assert fc_body["monteCarlo"]["trials"] == 200
+    assert fc_body["monteCarlo"]["stagingConfidence"] > 0
+    assert "trafficMultiplier" in fc_body

@@ -262,7 +262,12 @@ def run_solve_for_city(table=None, city_id: str | None = None) -> dict[str, Any]
         travel_matrix=matrix,
     )
     plan_result.explanations = generate_explanations(
-        prev_plan, plan_result, pins, vehicles, reference_time=now_dt
+        prev_plan,
+        plan_result,
+        pins,
+        vehicles,
+        reference_time=now_dt,
+        travel_matrix=matrix,
     )
 
     new_version = meta_version + 1

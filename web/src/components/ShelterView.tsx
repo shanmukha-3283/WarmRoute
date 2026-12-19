@@ -1,5 +1,14 @@
-import React, { useEffect, useState } from "react";
-import { BedDouble, Copy, Minus, Plus, ShieldAlert } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  BedDouble,
+  Copy,
+  Minus,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
+import { computeShelterForecast } from "../lib/ai";
 import { updateShelterBeds } from "../lib/api";
 import { FullState } from "../lib/schemas";
 
@@ -8,6 +17,18 @@ interface ShelterViewProps {
   initialShelterId?: string | null;
   locked?: boolean;
   onActionComplete: () => void;
+}
+
+function formatOpenUntil(raw: string): string {
+  if (!raw) return "08:00 AM";
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return raw;
+  return new Date(parsed).toLocaleTimeString("en-IN", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  });
 }
 
 export const ShelterView: React.FC<ShelterViewProps> = ({
@@ -32,6 +53,11 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
 
   const shelter =
     state.shelters.find((s) => s.id === selectedId) ?? state.shelters[0];
+
+  const prediction = useMemo(
+    () => (shelter ? computeShelterForecast(shelter, state) : null),
+    [shelter, state]
+  );
 
   const handleUpdate = async (
     payload: { deltaBeds?: number; bedsFree?: number; markFull?: boolean },
@@ -67,15 +93,6 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
     }
   };
 
-  const inboundStops = state.plan.routes.reduce((count, r) => {
-    return (
-      count +
-      r.stops.filter(
-        (st) => st.type === "dropoff" && st.shelterId === shelter?.id
-      ).length
-    );
-  }, 0);
-
   const occupancyPct =
     shelter && shelter.bedsTotal > 0
       ? Math.round(((shelter.bedsTotal - shelter.bedsFree) / shelter.bedsTotal) * 100)
@@ -86,7 +103,7 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
       <section className="space-y-4 rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
               <BedDouble className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
@@ -94,7 +111,8 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
                 {shelter?.name ?? "Night Shelter Kiosk"}
               </h2>
               <p className="text-xs text-[var(--wr-ink-muted)]">
-                Live bed availability · {inboundStops} van drop{inboundStops === 1 ? "" : "s"} incoming
+                Live bed kiosk · {prediction?.incomingPeople ?? 0}{" "}
+                {(prediction?.incomingPeople ?? 0) === 1 ? "person" : "people"} inbound
               </p>
             </div>
           </div>
@@ -105,7 +123,7 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
               onClick={() => void handleCopyKioskLink()}
               className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 text-xs font-semibold hover:border-[#0284C7]"
             >
-              <Copy className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+              <Copy className="h-3.5 w-3.5 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
               {copiedLink ? "Link copied" : "Kiosk link"}
             </button>
           )}
@@ -132,13 +150,26 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
 
         {shelter && (
           <>
+            <div className="flex flex-wrap gap-1.5">
+              {shelter.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[var(--wr-ink-muted)]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+
             <div className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-bg)] p-6 text-center">
               <p className="text-xs font-semibold uppercase tracking-wider text-[var(--wr-ink-muted)]">
                 Free Beds Right Now
               </p>
               <p
                 className={`font-mono-num mt-1 text-5xl font-bold ${
-                  shelter.bedsFree === 0 ? "text-rose-600" : "text-emerald-600"
+                  shelter.bedsFree === 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-emerald-600 dark:text-emerald-400"
                 }`}
               >
                 {shelter.bedsFree}
@@ -156,9 +187,57 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
                 />
               </div>
               <p className="mt-2 text-xs text-[var(--wr-ink-muted)]">
-                Open until {shelter.openUntil || "08:00"} · Updating automatically re-routes vans
+                Open until {formatOpenUntil(shelter.openUntil)} IST · Updating automatically re-routes vans
               </p>
             </div>
+
+            {/* AI Capacity & Surge Predictor */}
+            {prediction && (
+              <div
+                className={`rounded-xl border p-3.5 text-xs ${
+                  prediction.estimatedMinutesToFull !== null || prediction.mismatchPins > 0
+                    ? "border-amber-500/40 bg-amber-500/10"
+                    : "border-[#0284C7]/30 bg-[#0284C7]/6"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-display font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    AI Surge Forecast
+                  </span>
+                  {prediction.estimatedMinutesToFull !== null && (
+                    <span className="font-mono-num rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                      Full ~{prediction.estimatedMinutesToFull}m
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 leading-snug">{prediction.advisory}</p>
+                <div className="mt-2.5 grid grid-cols-3 gap-2 font-mono-num text-[11px]">
+                  <div className="rounded-lg bg-[var(--wr-surface-solid)] p-2 text-center">
+                    <span className="block text-[10px] font-sans text-[var(--wr-ink-muted)]">Next 30m</span>
+                    <strong>
+                      {prediction.incomingStops30m} {prediction.incomingStops30m === 1 ? "van" : "vans"}
+                    </strong>
+                  </div>
+                  <div className="rounded-lg bg-[var(--wr-surface-solid)] p-2 text-center">
+                    <span className="block text-[10px] font-sans text-[var(--wr-ink-muted)]">Next 60m</span>
+                    <strong>
+                      {prediction.incomingStops60m} {prediction.incomingStops60m === 1 ? "van" : "vans"}
+                    </strong>
+                  </div>
+                  <div className="rounded-lg bg-[var(--wr-surface-solid)] p-2 text-center">
+                    <span className="block text-[10px] font-sans text-[var(--wr-ink-muted)]">Buffer After</span>
+                    <strong>{prediction.projectedFreeAfter} beds</strong>
+                  </div>
+                </div>
+                {prediction.mismatchPins > 0 && (
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Tag mismatch: {prediction.mismatchPins} incoming medical/priority group(s).
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -174,7 +253,7 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
                 type="button"
                 disabled={busy || shelter.bedsFree >= shelter.bedsTotal}
                 onClick={() => void handleUpdate({ deltaBeds: 1 }, "Opened 1 bed (+1 bed).")}
-                className="flex min-h-[54px] items-center justify-center gap-2 rounded-xl border border-emerald-600/40 bg-emerald-500/12 px-4 text-sm font-bold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-40"
+                className="flex min-h-[54px] items-center justify-center gap-2 rounded-xl border border-emerald-600/40 bg-emerald-500/12 px-4 text-sm font-bold text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-40 dark:text-emerald-300"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 1 Bed Freed
@@ -212,13 +291,13 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
       </section>
 
       {errorMsg && (
-        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700">
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-200">
           {errorMsg}
         </div>
       )}
 
       {statusNote && (
-        <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm font-medium text-emerald-700">
+        <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm font-medium text-emerald-700 dark:text-emerald-200">
           {statusNote}
         </div>
       )}

@@ -41,3 +41,20 @@
   - **Driver (`?tab=driver`):** Rapido-style `ON DUTY / OFFLINE` pill, live single-van route mini-map, bottom action sheet (`Open Maps`, `Picked Up / Dropped Off`, tucked `Issue` sheet), **1-tap Spoken Route Brief**, and 45s GPS ping.
   - **Volunteer (`?tab=report`):** Interactive map pin-drop (`Locate Me`), live duplicate-spot check, quick presets + voice mic, and Uber-style live post-submit tracker (`Searching Van → Assigned (ETA) → Picked Up → Delivered`).
   - **Dispatch (`?tab=command`):** Interactive map click-to-inspect popup card, toggleable `Hot Zones` AI heatmap overlay, and compact `Ask Dispatch AI` box inside `Plan & Log`.
+
+## Phase 5: Submission Hardening (Benchmark Fix, Weather ML, Counterfactuals, PWA, Observability & PII)
+- **Solver & Benchmark Fix (`solver/`, `sim/`):**
+  - Raise OR-Tools disjunction penalties so pickups are never dropped just to avoid a detour; add Cold-Risk-weighted soft upper wait bounds across all urgency tiers (`U1/U2/U3`).
+  - Warm-start OR-Tools from `solve_greedy(...)` with a never-worse-than-greedy guard so OR-Tools dominates on unserved count **and** distance.
+  - Pass real rolling `age_seconds` in `sim/night.py`; add IST traffic-aware time-of-day multipliers in `solver/travel.py`.
+  - Add real counterfactual alternative-vehicle ETA deltas in `solver/explain.py` (e.g. `"if Van Bravo took this, waits +18 min"`).
+- **Weather-Driven Risk Forecasting & Monte Carlo Staging (`api/forecast.py`):**
+  - Pull Open-Meteo `temperature_2m`, `wind_speed_10m`, `relative_humidity_2m`, and `weather_code` (fog detection), compute wind chill index, calibrate hotspot × hour × temperature demand score, and run fast seeded Monte Carlo arrival sampling for idle van pre-positioning confidence.
+- **Privacy, Safety & Observability (`api/common.py`, `api/pins.py`, `api/parse.py`, `api/briefing.py`, `api/agent.py`):**
+  - `redact_pii()` removes Indian phone numbers, emails, and 12-digit ID-like sequences before storing `rawMessage`.
+  - Add `auditLog` trail in `api/agent.py` for human-approved/dismissed proposals.
+  - Expose live SQS DLQ depth, traffic multiplier, p50/p95 benchmark solve times, and Bedrock Free-Plan status in `GET /briefing`.
+- **Submission-Level UI, Dark-Mode Parity & Offline PWA (`web/`):**
+  - Fix `index.html` theme flash + `@custom-variant dark` parity; add mobile bottom navigation bar & `web/src/lib/ai.ts`.
+  - Add `manifest.webmanifest`, `sw.js`, and offline report queue with auto-sync on reconnect in `ReportView.tsx`.
+  - Add AI features across every view (Cold-Risk sorting, confidence bars, clarifying chips, EN/HI radio briefs, Shelter time-to-full & tag mismatch alerts, interactive 50-night benchmark SVG chart, AI video script `docs/VIDEO_SCRIPT.md`).

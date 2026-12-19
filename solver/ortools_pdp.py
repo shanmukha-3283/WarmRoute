@@ -352,19 +352,28 @@ def solve_pdp(
         solver_inst.Add(routing.VehicleVar(p_idx) == routing.VehicleVar(d_idx))
         solver_inst.Add(time_dim.CumulVar(p_idx) <= time_dim.CumulVar(d_idx))
 
-        # Scale penalty sharply by urgency so lower urgency is always dropped first
-        # Disjunction penalty reflects urgency tier, wait escalation, and clinical risk.
+        # Scale penalty sharply by urgency & cold-risk so no pickup is dropped just to avoid a detour.
         urgency_scale = 1 if p.urgency == 1 else (10 if p.urgency == 2 else 100)
-        wait_factor = 1.0 + min(1.5, max(0, p.age_seconds) / 1800.0)
-        risk_factor = 1.0 + (p.cold_risk_score() / 200.0)
-        penalty = int(3600 * urgency_scale * p.headcount * wait_factor * risk_factor)
+        wait_factor = 1.0 + min(2.0, max(0, p.age_seconds) / 1500.0)
+        cold_risk = p.cold_risk_score()
+        risk_factor = 1.0 + (cold_risk / 100.0)
+        penalty = int(250_000 * urgency_scale * p.headcount * wait_factor * risk_factor)
         routing.AddDisjunction([p_idx], penalty)
         routing.AddDisjunction([d_idx], 0)
         solver_inst.Add(routing.ActiveVar(p_idx) == routing.ActiveVar(d_idx))
 
+        # Urgency- and Cold-Risk-weighted soft pickup wait bounds across ALL tiers
+        # so OR-Tools picks up vulnerable/waiting people early instead of deferring them.
         if p.urgency == 3:
-            soft_limit = max(0, 2700 - p.age_seconds)
-            time_dim.SetCumulVarSoftUpperBound(p_idx, soft_limit, 5)
+            soft_limit = max(0, 1200 - p.age_seconds)
+            wait_weight = int(round(16 * risk_factor))
+        elif p.urgency == 2:
+            soft_limit = max(0, 2100 - p.age_seconds)
+            wait_weight = int(round(6 * risk_factor))
+        else:
+            soft_limit = max(0, 3000 - p.age_seconds)
+            wait_weight = int(round(2 * risk_factor))
+        time_dim.SetCumulVarSoftUpperBound(p_idx, soft_limit, wait_weight)
 
     # Search parameters
     search_params = pywrapcp.DefaultRoutingSearchParameters()
@@ -376,13 +385,15 @@ def solve_pdp(
     )
     search_params.time_limit.seconds = max(1, int(time_limit_seconds))
 
-    # Attempt warm-start from previous plan routes
-    solution = None
-    if previous_plan:
+    # Compute greedy baseline (<1ms) to warm-start OR-Tools and enforce never-worse guarantee.
+    greedy_plan = solve_greedy(pins, vehicles, shelters, cfg, travel_matrix=matrix)
+    greedy_dict = greedy_plan.to_dict()
+
+    def _build_warm_indices(seed_plan: dict[str, Any]) -> list[list[int]]:
         veh_id_to_idx = {v.id: idx for idx, v in enumerate(active_vehicles)}
         warm_routes: list[list[int]] = [[] for _ in range(num_vehicles)]
         used_nodes: set[int] = set()
-        for pr in previous_plan.get("routes", []):
+        for pr in seed_plan.get("routes", []):
             v_idx = veh_id_to_idx.get(str(pr.get("vehicleId", "")))
             if v_idx is None:
                 continue
@@ -395,16 +406,12 @@ def solve_pdp(
                     else delivery_node_by_pin.get(pid)
                 )
                 if node is not None and node not in used_nodes:
-                    # Only include complete pairs in warm start
-                    if stype == "pickup":
-                        d_n = delivery_node_by_pin.get(pid)
-                        if d_n is None:
-                            continue
+                    if stype == "pickup" and delivery_node_by_pin.get(pid) is None:
+                        continue
                     warm_routes[v_idx].append(node)
                     used_nodes.add(node)
 
-        # Ensure warm_routes doesn't contain orphan pickups/deliveries, then map to routing indices
-        warm_indices: list[list[int]] = [[] for _ in range(num_vehicles)]
+        warm_idx: list[list[int]] = [[] for _ in range(num_vehicles)]
         for v_idx in range(num_vehicles):
             nodes_set = set(warm_routes[v_idx])
             filtered = [
@@ -419,22 +426,35 @@ def solve_pdp(
                     and pickup_node_by_pin.get(node_meta[n][1]) in nodes_set
                 )
             ]
-            warm_indices[v_idx] = [manager.NodeToIndex(n) for n in filtered]
+            warm_idx[v_idx] = [manager.NodeToIndex(n) for n in filtered]
+        return warm_idx
 
-        if any(warm_indices):
-            routing.CloseModelWithParameters(search_params)
-            initial_assignment = routing.ReadAssignmentFromRoutes(warm_indices, True)
-            if initial_assignment is not None:
-                solution = routing.SolveFromAssignmentWithParameters(
-                    initial_assignment, search_params
-                )
+    # Prefer greedy warm-start when previous_plan omits new pins or doesn't exist;
+    # fall back to previous_plan for route stability when it covers the full active set.
+    solution = None
+    seed_candidates: list[dict[str, Any]] = []
+    if previous_plan:
+        seed_candidates.append(previous_plan)
+    seed_candidates.append(greedy_dict)
+
+    routing.CloseModelWithParameters(search_params)
+    for seed_plan in seed_candidates:
+        warm_indices = _build_warm_indices(seed_plan)
+        if not any(warm_indices):
+            continue
+        initial_assignment = routing.ReadAssignmentFromRoutes(warm_indices, True)
+        if initial_assignment is not None:
+            solution = routing.SolveFromAssignmentWithParameters(
+                initial_assignment, search_params
+            )
+            if solution is not None:
+                break
 
     if solution is None:
         solution = routing.SolveWithParameters(search_params)
 
     if solution is None:
-        # Runtime fallback to greedy dispatcher
-        return solve_greedy(pins, vehicles, shelters, cfg, previous_plan=previous_plan)
+        return greedy_plan
 
     # Extract routes from OR-Tools solution
     veh_routes_map: dict[str, VehicleRoute] = {}
@@ -491,6 +511,32 @@ def solve_pdp(
     ]
     unserved = sorted(unserved_reasons.keys())
     solve_ms = max(1, int(round((time.perf_counter() - t0) * 1000)))
+
+    # Never-worse-than-greedy safety guard on served count:
+    # if greedy serves strictly more people without failing capacity, adopt greedy.
+    unserved_people = sum(pin_by_id[pid].headcount for pid in unserved if pid in pin_by_id)
+    greedy_unserved_people = sum(
+        pin_by_id[pid].headcount for pid in greedy_plan.unserved if pid in pin_by_id
+    )
+    if greedy_unserved_people < unserved_people:
+        new_sig_g = {
+            r.vehicle_id: tuple(f"{s.type}:{s.pin_id}" for s in r.stops) for r in greedy_plan.routes
+        }
+        prev_sig_g = route_signature(previous_plan)
+        churn_g = sum(1 for vid, seq in new_sig_g.items() if prev_sig_g and prev_sig_g.get(vid) != seq)
+        return PlanResult(
+            routes=greedy_plan.routes,
+            unserved=greedy_plan.unserved,
+            metrics=PlanMetrics(
+                objective=greedy_plan.metrics.objective,
+                solve_ms=solve_ms,
+                unserved_count=greedy_plan.metrics.unserved_count,
+                total_travel_minutes=greedy_plan.metrics.total_travel_minutes,
+                route_churn=churn_g,
+            ),
+            explanations=[],
+            unserved_reasons=greedy_plan.unserved_reasons,
+        )
 
     new_sig = {r.vehicle_id: tuple(f"{s.type}:{s.pin_id}" for s in r.stops) for r in routes}
     prev_sig = route_signature(previous_plan)

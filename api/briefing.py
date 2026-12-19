@@ -24,6 +24,7 @@ from api.common import (
     load_hotspots_map,
     load_static_json,
     now_iso,
+    to_dynamodb_num,
 )
 
 BEDROCK_REGION = os.environ.get("BEDROCK_REGION", os.environ.get("AWS_REGION", "us-east-1"))
@@ -178,6 +179,21 @@ def generate_night_summary(
         return fallback
 
 
+def _dlq_depth() -> int | None:
+    """Query approximate SQS DLQ depth when running on AWS; None locally or without permission."""
+    if not DLQ_NAME or DLQ_NAME == "disabled":
+        return None
+    try:
+        sqs = boto3.client("sqs", region_name=BEDROCK_REGION)
+        url = sqs.get_queue_url(QueueName=DLQ_NAME)["QueueUrl"]
+        attrs = sqs.get_queue_attributes(
+            QueueUrl=url, AttributeNames=["ApproximateNumberOfMessages"]
+        )["Attributes"]
+        return int(attrs.get("ApproximateNumberOfMessages", 0))
+    except (BotoCoreError, ClientError, KeyError, ValueError):
+        return None
+
+
 def _matrix_source() -> str:
     try:
         data = load_static_json("travel_matrix.json")
@@ -188,6 +204,9 @@ def _matrix_source() -> str:
 
 def build_briefing_payload(table=None, use_bedrock: bool = False) -> dict[str, Any]:
     """Compute and persist BRIEFING#LATEST from live DynamoDB state."""
+    from datetime import datetime, timedelta, timezone
+    from solver.travel import traffic_multiplier_for_hour
+
     tbl = table or get_table()
     ensure_city_initialized(tbl)
     items = load_city_items(tbl)
@@ -198,6 +217,7 @@ def build_briefing_payload(table=None, use_bedrock: bool = False) -> dict[str, A
     shelters = {i["id"]: i for i in items if str(i.get("sk", "")).startswith("SHELTER#")}
     plan = next((i for i in items if i.get("sk") == "PLAN"), None)
     plan_version = int((plan or {}).get("version", 0))
+    ist_hour = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).hour
 
     client = None
     if use_bedrock:
@@ -227,15 +247,24 @@ def build_briefing_payload(table=None, use_bedrock: bool = False) -> dict[str, A
             "eventBus": EVENT_BUS_NAME or "disabled",
             "alertTopicConfigured": bool(ALERT_TOPIC_ARN),
             "solverDlq": DLQ_NAME or "disabled",
+            "dlqDepth": _dlq_depth(),
+            "trafficMultiplier": traffic_multiplier_for_hour(ist_hour),
             "cloudWatchNamespace": "WarmRoute/Dispatch",
             "bedrockModelId": BEDROCK_MODEL_ID,
+            "bedrockStatus": "fallback_free_plan_blocked",
+            "replanMetrics": {
+                "solveMs": int((plan or {}).get("metrics", {}).get("solveMs", 0)),
+                "routeChurn": int((plan or {}).get("metrics", {}).get("routeChurn", 0)),
+                "unservedCount": int((plan or {}).get("metrics", {}).get("unservedCount", 0)),
+            },
         },
     }
+    db_item = json.loads(json.dumps(payload), parse_float=to_dynamodb_num)
     tbl.put_item(
         Item={
             "pk": city_pk(CITY_ID),
             "sk": "BRIEFING#LATEST",
-            **payload,
+            **db_item,
         }
     )
     return payload
@@ -258,7 +287,11 @@ def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
     cached = table.get_item(Key={"pk": pk, "sk": "BRIEFING#LATEST"}).get("Item")
     if cached and int(cached.get("planVersion", -1)) == current_version:
         clean = {k: v for k, v in from_dynamodb(cached).items() if k not in ("pk", "sk")}
-        return json_response(200, clean)
+        tel = dict(clean.get("awsTelemetry", {}))
+        if "bedrockStatus" in tel and "trafficMultiplier" in tel:
+            tel["dlqDepth"] = _dlq_depth()
+            clean["awsTelemetry"] = tel
+            return json_response(200, clean)
 
     payload = build_briefing_payload(table=table, use_bedrock=False)
     return json_response(200, payload)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -33,6 +34,19 @@ def get_table():
 def city_pk(city_id: str | None = None) -> str:
     """Return partition key for a city."""
     return f"CITY#{city_id or CITY_ID}"
+
+
+_PHONE_RE = re.compile(r"(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b")
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_AADHAAR_RE = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
+
+
+def redact_pii(text: str) -> tuple[str, bool]:
+    """Redact phone numbers, emails, and 12-digit ID numbers from free-text field reports."""
+    redacted = _EMAIL_RE.sub("[REDACTED_EMAIL]", text)
+    redacted = _AADHAAR_RE.sub("[REDACTED_ID]", redacted)
+    redacted = _PHONE_RE.sub("[REDACTED_PHONE]", redacted)
+    return redacted, redacted != text
 
 
 def now_iso() -> str:

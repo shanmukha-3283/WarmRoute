@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .models import Explanation, Pin, PlanResult, Vehicle
+from .travel import TravelMatrix
 
 _IST = timezone(timedelta(hours=5, minutes=30))
 _URGENCY_LABELS = {1: "low", 2: "standard", 3: "critical"}
@@ -37,17 +38,57 @@ def _index_plan(plan_dict: dict[str, Any] | None) -> tuple[dict[str, tuple[str, 
     return assigned, unserved
 
 
+def _counterfactual_clause(
+    pin: Pin | None,
+    chosen_vid: str,
+    chosen_eta: int,
+    vehicles: list[Vehicle],
+    route_end_minutes: dict[str, int],
+    matrix: TravelMatrix,
+) -> str:
+    """Compute best alternative vehicle ETA delta from ground-truth travel matrix."""
+    if pin is None:
+        return ""
+    best_alt: tuple[int, str] | None = None
+    for v in vehicles:
+        if v.id == chosen_vid or v.status == "OFFLINE" or v.capacity < pin.headcount:
+            continue
+        travel_sec = matrix.lookup(
+            v.hotspot_id or None,
+            pin.hotspot_id,
+            v.lat,
+            v.lng,
+            pin.lat,
+            pin.lng,
+        )
+        alt_eta = route_end_minutes.get(v.id, 0) + round(travel_sec / 60)
+        if best_alt is None or alt_eta < best_alt[0]:
+            best_alt = (alt_eta, v.name or v.id)
+    if best_alt is None:
+        return ""
+    alt_eta, alt_name = best_alt
+    delta = alt_eta - chosen_eta
+    if delta > 0:
+        return f" (vs {alt_name}: +{delta} min wait)"
+    if delta == 0:
+        return f" (tied ETA with {alt_name})"
+    return f" (balances load vs {alt_name})"
+
+
 def generate_explanations(
     previous_plan: dict[str, Any] | None,
     new_plan: PlanResult,
     pins: list[Pin],
     vehicles: list[Vehicle],
     reference_time: datetime | None = None,
+    travel_matrix: TravelMatrix | None = None,
 ) -> list[Explanation]:
-    """Compare previous and new plans and emit plain-language explanations."""
+    """Compare previous and new plans and emit counterfactual plain-language explanations."""
     base_time = reference_time or datetime.now(timezone.utc)
+    matrix = travel_matrix or TravelMatrix.from_file()
     pin_map = {p.id: p for p in pins}
     veh_names = {v.id: v.name for v in vehicles}
+    route_end_minutes = {r.vehicle_id: r.total_minutes for r in new_plan.routes}
 
     prev_assigned, prev_unserved = _index_plan(previous_plan)
     new_assigned, new_unserved = _index_plan(new_plan.to_dict())
@@ -85,6 +126,9 @@ def generate_explanations(
         new_vid, new_eta = new_assigned[pid]
         new_vname = veh_names.get(new_vid, new_vid)
         eta_clock = _format_eta_clock(base_time, new_eta)
+        cf_note = _counterfactual_clause(
+            pin, new_vid, new_eta, vehicles, route_end_minutes, matrix
+        )
 
         if pid not in prev_assigned:
             explanations.append(
@@ -93,7 +137,7 @@ def generate_explanations(
                     kind="assigned",
                     text=(
                         f"Pin {short_id} assigned to {new_vname}: "
-                        f"{urgency_label} urgency, arrives {eta_clock} ({new_eta} min)."
+                        f"{urgency_label} urgency, arrives {eta_clock} ({new_eta} min){cf_note}."
                     ),
                 )
             )
@@ -108,7 +152,7 @@ def generate_explanations(
                     kind="reassigned",
                     text=(
                         f"Pin {short_id} moved from {prev_vname} to {new_vname}: "
-                        f"{urgency_label} urgency, arrives {eta_clock} ({new_eta} min)."
+                        f"{urgency_label} urgency, arrives {eta_clock} ({new_eta} min){cf_note}."
                     ),
                 )
             )
