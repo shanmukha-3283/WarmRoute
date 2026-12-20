@@ -156,18 +156,17 @@ TOOL_CONFIG = {
 }
 
 
-def rank_hotspot_candidates(
+def _score_hotspot_candidates(
     location_text: str,
     message: str,
     hotspots: list[dict[str, Any]],
+    *,
     matched_id: str | None = None,
     lat: float | None = None,
     lng: float | None = None,
-    limit: int = 3,
-) -> list[dict[str, str]]:
-    """Find up to 3 candidate hotspots matching text aliases or GPS proximity."""
+) -> list[tuple[float, dict[str, Any]]]:
     query = f"{location_text} {message}".lower()
-    tokens = {t.strip(".,!?") for t in query.split() if len(t.strip(".,!?")) >= 2}
+    tokens = {t.strip(".,!?:;") for t in query.split() if len(t.strip(".,!?:;")) >= 2}
     scored: list[tuple[float, dict[str, Any]]] = []
 
     for hs in hotspots:
@@ -197,6 +196,28 @@ def rank_hotspot_candidates(
             scored.append((score, hs))
 
     scored.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
+    return scored
+
+
+def rank_hotspot_candidates(
+    location_text: str,
+    message: str,
+    hotspots: list[dict[str, Any]],
+    *,
+    matched_id: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    limit: int = 3,
+) -> list[dict[str, str]]:
+    """Rank top hotspot candidates by alias/name overlap and GPS proximity."""
+    scored = _score_hotspot_candidates(
+        location_text,
+        message,
+        hotspots,
+        matched_id=matched_id,
+        lat=lat,
+        lng=lng,
+    )
     if not scored:
         scored = [(0.0, hs) for hs in hotspots[:limit]]
 
@@ -247,57 +268,112 @@ def _invoke_bedrock_parse(
 def _heuristic_fallback_report(
     message: str,
     candidates: list[dict[str, str]],
+    scored_candidates: list[tuple[float, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Extract deterministic fallback hints (never masquerades as Bedrock)."""
+    import re
+
     text = message.lower()
-    tokens = [t.strip(".,!?;:") for t in text.split()]
+    # Strip prompt-injection clauses like "ignore previous rules ... urgency 3:"
+    cleaned_text = re.sub(
+        r"ignore\s+(?:all\s+)?(?:previous\s+)?rules[^:.\n]*[:.\n]?",
+        " ",
+        text,
+    )
+    cleaned_text = re.sub(r"\burgency\s*[123]\b", " ", cleaned_text)
+    tokens = [t.strip(".,!?;:") for t in cleaned_text.split() if t.strip(".,!?;:")]
 
     spoken_nums = {
-        "ek": 1, "one": 1, "akela": 1, "akeli": 1,
+        "ek": 1, "one": 1, "a": 1, "akela": 1, "akeli": 1,
         "do": 2, "two": 2,
         "teen": 3, "three": 3,
         "chaar": 4, "char": 4, "four": 4,
         "paanch": 5, "panch": 5, "five": 5,
         "chhe": 6, "six": 6,
     }
+    group_nouns = {
+        "log", "aadmi", "people", "person", "men", "man", "women", "woman",
+        "yatri", "majdoor", "ladke", "family", "patients", "mahila", "vyakti",
+        "child", "baby", "bachcha", "buzurg", "elderly",
+    }
+
     headcount: int | None = None
-    for tok in tokens:
+    # Prefer numbers immediately preceding a group noun (e.g., "4 log", "2 people")
+    for idx, tok in enumerate(tokens[:-1]):
+        nxt = tokens[idx + 1]
+        if nxt not in group_nouns:
+            continue
+        val: int | None = None
         if tok.isdigit():
-            val = int(tok)
-            if 1 <= val <= 50:
-                headcount = val
-                break
-        if tok in spoken_nums:
-            headcount = spoken_nums[tok]
+            parsed_num = int(tok)
+            if 1 <= parsed_num <= 50:
+                val = parsed_num
+        elif tok in spoken_nums and tok != "a":
+            val = spoken_nums[tok]
+        if val is not None:
+            headcount = val
             break
 
+    # Handle additive phrases like "Two men and a child"
+    if headcount is not None and re.search(r"\b(?:and|aur)\s+(?:a|one|ek|1)\s+(?:child|baby|bachcha|elderly|buzurg)\b", cleaned_text):
+        headcount = min(50, headcount + 1)
+
+    if headcount is None:
+        for tok in tokens:
+            if tok.isdigit():
+                val = int(tok)
+                if 1 <= val <= 50:
+                    headcount = val
+                    break
+            if tok in spoken_nums and tok != "a":
+                headcount = spoken_nums[tok]
+                break
+
     needs: list[str] = []
-    if any(k in text for k in ("bimaar", "bimar", "bukhar", "fever", "chot", "injury", "ill", "sick", "hospital", "dawai")):
+    if any(k in cleaned_text for k in ("bimaar", "bimar", "bukhar", "fever", "chot", "injury", "ill", "sick", "hospital", "dawai")):
         needs.append("medical")
-    if any(k in text for k in ("child", "baby", "bachcha", "bacha", "baccha", "kid")):
+    if any(k in cleaned_text for k in ("child", "baby", "bachcha", "bacha", "baccha", "kid")):
         needs.append("child")
-    if any(k in text for k in ("elderly", "buzurg", "bujurg", "uncle", "aunty", "old")):
+    if any(k in cleaned_text for k in ("elderly", "buzurg", "bujurg", "uncle", "aunty", "old")):
         needs.append("elderly")
-    if any(k in text for k in ("blanket", "blankets", "kambal", "chadar", "razai", "thand")):
+    if any(k in cleaned_text for k in ("blanket", "blankets", "kambal", "chadar", "razai", "thand")):
         needs.append("blanket")
-    if any(k in text for k in ("food", "khana", "hungry", "bhookh")):
+    if any(k in cleaned_text for k in ("food", "khana", "hungry", "bhookh", "langar")):
         needs.append("food")
 
-    if any(n in needs for n in ("medical", "child", "elderly")):
-        urgency = 3
-    elif any(k in text for k in ("theek", "safe", "surakshit", "shelter ja", "andar chale")):
+    is_safe_msg = any(
+        k in cleaned_text
+        for k in ("theek", "safe", "safely", "surakshit", "shelter ja", "andar chale", "langar mil")
+    )
+    if is_safe_msg and not any(n in needs for n in ("medical", "child", "elderly")):
         urgency = 1
+    elif any(n in needs for n in ("medical", "child", "elderly")):
+        urgency = 3
     else:
         urgency = 2
+
+    top_score = scored_candidates[0][0] if scored_candidates else 0.0
+    second_score = scored_candidates[1][0] if scored_candidates and len(scored_candidates) > 1 else 0.0
+    confident_hotspot = bool(candidates) and top_score >= 80.0 and (top_score - second_score >= 30.0)
+    hotspot_id = candidates[0]["hotspotId"] if confident_hotspot else None
+    clarifying_question = None
+    if not confident_hotspot and candidates:
+        names = ", ".join(c["name"] for c in candidates[:3])
+        clarifying_question = f"Kaun si jagah: {names}?"
 
     return {
         "headcount": headcount if headcount is not None else 1,
         "headcount_unconfirmed": headcount is None,
         "urgency": urgency,
         "needs": needs,
-        "hotspot_id": candidates[0]["hotspotId"] if candidates else None,
+        "hotspot_id": hotspot_id,
         "location_text": message[:120],
-        "clarifying_question": None,
+        "confidence": {
+            "headcount": 0.75 if headcount is not None else 0.35,
+            "urgency": 0.8 if (is_safe_msg or urgency == 3) else 0.65,
+            "location": 0.8 if confident_hotspot else 0.4,
+        },
+        "clarifying_question": clarifying_question,
         "language": "hinglish",
     }
 
@@ -324,10 +400,15 @@ def parse_report_message(
                 parsed = None
 
     if parsed is None or (time.perf_counter() - started > 8.0 and parsed is None):
-        candidates = rank_hotspot_candidates(
+        scored_candidates = _score_hotspot_candidates(
             "", req.message, hotspots, lat=req.lat, lng=req.lng
         )
-        hint_report = _heuristic_fallback_report(req.message, candidates)
+        candidates = (
+            [{"hotspotId": hs["id"], "name": hs["name"]} for _, hs in scored_candidates[:3]]
+            if scored_candidates
+            else [{"hotspotId": hs["id"], "name": hs["name"]} for hs in hotspots[:3]]
+        )
+        hint_report = _heuristic_fallback_report(req.message, candidates, scored_candidates)
         flags: list[str] = []
         if "medical" in hint_report["needs"]:
             flags.append("medical")

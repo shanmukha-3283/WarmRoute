@@ -532,15 +532,16 @@ export const ReportView: React.FC<ReportViewProps> = ({
           <MapContainer
             center={[selectedHotspot?.lat ?? 28.6358, selectedHotspot?.lng ?? 77.2245]}
             zoom={12}
+            maxZoom={18}
             style={{ height: "100%", width: "100%" }}
             zoomControl={false}
           >
             <MapTapSelector
               onTapCoords={(lat, lng) => snapNearestHotspot(lat, lng, "Map pin snapped")}
             />
-            <TileLayer key={`r-base-${theme}`} url={tileBase} />
-            <TileLayer key={`r-ref-${theme}`} url={tileRef} />
-            {hotspots.slice(0, 20).map((hs) => {
+            <TileLayer key={`r-base-${theme}`} url={tileBase} maxNativeZoom={16} maxZoom={18} />
+            <TileLayer key={`r-ref-${theme}`} url={tileRef} maxNativeZoom={16} maxZoom={18} />
+            {hotspots.map((hs) => {
               const selected = hs.id === hotspotId;
               return (
                 <CircleMarker

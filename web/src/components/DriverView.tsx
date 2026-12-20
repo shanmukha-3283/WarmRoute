@@ -365,12 +365,13 @@ export const DriverView: React.FC<DriverViewProps> = ({
           <MapContainer
             center={[vehicle.lat, vehicle.lng]}
             zoom={13}
+            maxZoom={18}
             style={{ height: "100%", width: "100%" }}
             zoomControl={false}
           >
             <FitRouteBounds points={miniMapPoints} />
-            <TileLayer key={`d-base-${theme}`} url={tileBase} />
-            <TileLayer key={`d-ref-${theme}`} url={tileRef} />
+            <TileLayer key={`d-base-${theme}`} url={tileBase} maxNativeZoom={16} maxZoom={18} />
+            <TileLayer key={`d-ref-${theme}`} url={tileRef} maxNativeZoom={16} maxZoom={18} />
             {miniMapPoints.length >= 2 && (
               <Polyline
                 positions={miniMapPoints}

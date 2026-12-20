@@ -21,3 +21,10 @@ samconfig.toml
 # OS / Editor
 .DS_Store
 *.log
+
+/video/
+
+# Environment variables
+.env
+.env.*
+!.env.example
