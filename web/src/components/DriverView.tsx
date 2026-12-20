@@ -88,7 +88,20 @@ export const DriverView: React.FC<DriverViewProps> = ({
   const [showQueue, setShowQueue] = useState(false);
   const [showIssues, setShowIssues] = useState(false);
   const [gpsLive, setGpsLive] = useState(false);
-  const [speechLang, setSpeechLang] = useState<"en" | "hi">("en");
+  const [speechLang, setSpeechLang] = useState<"en" | "hi">(() => {
+    if (typeof window === "undefined") return "en";
+    return window.localStorage.getItem("warmroute_driver_lang") === "hi" ? "hi" : "en";
+  });
+  const isHi = speechLang === "hi";
+  const toggleSpeechLang = () => {
+    setSpeechLang((l) => {
+      const next = l === "en" ? "hi" : "en";
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("warmroute_driver_lang", next);
+      }
+      return next;
+    });
+  };
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [briefs, setBriefs] = useState<DriverBrief[]>([]);
   const lastPingRef = useRef<{ lat: number; lng: number } | null>(null);
@@ -199,9 +212,17 @@ export const DriverView: React.FC<DriverViewProps> = ({
   const handleSpeakRoute = (textOverride?: string) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
+    const targetLang = speechLang === "hi" ? "hi-IN" : "en-IN";
     const utter = new SpeechSynthesisUtterance(textOverride ?? aiBriefText);
-    utter.lang = speechLang === "hi" ? "hi-IN" : "en-IN";
-    utter.rate = 1.0;
+    utter.lang = targetLang;
+    const voices = window.speechSynthesis.getVoices();
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase()) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(speechLang));
+    if (matchedVoice) {
+      utter.voice = matchedVoice;
+    }
+    utter.rate = 0.96;
     window.speechSynthesis.speak(utter);
   };
 
@@ -413,19 +434,20 @@ export const DriverView: React.FC<DriverViewProps> = ({
           <div className="absolute right-2.5 bottom-2.5 z-[400] flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSpeechLang((l) => (l === "en" ? "hi" : "en"))}
-              className="flex min-h-[36px] items-center rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface)] px-2.5 text-[11px] font-bold shadow-md backdrop-blur-md"
+              onClick={toggleSpeechLang}
+              aria-label={isHi ? "Switch language to English" : "भाषा हिंदी में बदलें"}
+              className="flex min-h-[36px] items-center rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3 text-[11px] font-bold shadow-md backdrop-blur-md hover:border-[#0284C7]"
             >
-              {speechLang === "en" ? "EN" : "HI"}
+              {isHi ? "हिंदी → EN" : "EN → हिंदी"}
             </button>
             <button
               type="button"
               onClick={() => handleSpeakRoute()}
-              aria-label="Speak next stop aloud"
+              aria-label={isHi ? "अगला स्टॉप सुनें" : "Speak next stop aloud"}
               className="flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3 text-xs font-semibold shadow-md backdrop-blur-md hover:border-[#0284C7]"
             >
               <Volume2 className="h-3.5 w-3.5 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
-              Speak Brief
+              {isHi ? "सुनें" : "Speak Brief"}
             </button>
           </div>
         </div>
@@ -444,7 +466,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
             onChange={(e) => setAutoSpeak(e.target.checked)}
             className="accent-[#0284C7]"
           />
-          Auto-speak
+          {isHi ? "अपने-आप सुनें" : "Auto-speak"}
         </label>
       </div>
 
@@ -476,7 +498,13 @@ export const DriverView: React.FC<DriverViewProps> = ({
           const loc = resolveStopLocation(nextStop);
           const isPickup = nextStop.type === "pickup";
           const actionStatus = isPickup ? "PICKED_UP" : "DELIVERED";
-          const actionLabel = isPickup ? "Confirm Picked Up" : "Confirm Dropped Off";
+          const actionLabel = isPickup
+            ? isHi
+              ? "पिकअप की पुष्टि करें"
+              : "Confirm Picked Up"
+            : isHi
+            ? "ड्रॉप की पुष्टि करें"
+            : "Confirm Dropped Off";
           const mapsUrl =
             loc.lat !== undefined && loc.lng !== undefined
               ? `https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}`
@@ -485,7 +513,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
             vehicle && loc.lat !== undefined && loc.lng !== undefined
               ? approxKm(vehicle.lat, vehicle.lng, loc.lat, loc.lng).toFixed(1)
               : null;
-          const prepKit = computeStopPrepKit(pin);
+          const prepKit = computeStopPrepKit(pin, speechLang);
           const risk = pin
             ? computePinColdRisk(pin, weather, forecast, state.serverTime)
             : null;
@@ -503,10 +531,17 @@ export const DriverView: React.FC<DriverViewProps> = ({
                       : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-200"
                   }`}
                 >
-                  {isPickup ? "Pick Up Stop" : "Shelter Drop"}
+                  {isPickup
+                    ? isHi
+                      ? "पिकअप स्टॉप"
+                      : "Pick Up Stop"
+                    : isHi
+                    ? "शेल्टर ड्रॉप"
+                    : "Shelter Drop"}
                 </span>
                 <span className="font-mono-num text-xs font-bold text-[#0284C7] dark:text-[#38BDF8]">
-                  {nextStop.etaMinutes} min{distKm ? ` · ${distKm} km` : ""}
+                  {nextStop.etaMinutes} {isHi ? "मिनट" : "min"}
+                  {distKm ? ` · ${distKm} km` : ""}
                 </span>
               </div>
 
@@ -517,7 +552,8 @@ export const DriverView: React.FC<DriverViewProps> = ({
                 {pin && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="rounded-md bg-[var(--wr-surface-muted)] px-2.5 py-1 font-semibold">
-                      {pin.headcount} {pin.headcount === 1 ? "person" : "people"}
+                      {pin.headcount}{" "}
+                      {isHi ? "व्यक्ति" : pin.headcount === 1 ? "person" : "people"}
                     </span>
                     {risk && (
                       <span
@@ -527,13 +563,15 @@ export const DriverView: React.FC<DriverViewProps> = ({
                             : "bg-amber-500/15 text-amber-800 dark:text-amber-200"
                         }`}
                       >
-                        Cold Risk {risk.score} · {formatWaitDuration(risk.waitMinutes)} wait
+                        {isHi
+                          ? `ठंड जोखिम ${risk.score} · ${formatWaitDuration(risk.waitMinutes)}`
+                          : `Cold Risk ${risk.score} · ${formatWaitDuration(risk.waitMinutes)} wait`}
                       </span>
                     )}
                     {pin.urgency === 3 && (
                       <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-1 font-bold text-rose-700 dark:text-rose-300">
                         <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                        Priority
+                        {isHi ? "अत्यावश्यक" : "Priority"}
                       </span>
                     )}
                   </div>
@@ -545,7 +583,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
                 <div className="rounded-xl border border-[#0284C7]/25 bg-[#0284C7]/6 p-2.5">
                   <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
                     <Sparkles className="h-3 w-3" aria-hidden="true" />
-                    AI Stop Prep Kit
+                    {isHi ? "स्टॉप तैयारी किट" : "AI Stop Prep Kit"}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {prepKit.map((item) => (
@@ -603,7 +641,13 @@ export const DriverView: React.FC<DriverViewProps> = ({
                   onClick={() => setShowIssues((v) => !v)}
                   className="text-[11px] font-semibold text-[var(--wr-ink-muted)] hover:text-[var(--wr-ink)]"
                 >
-                  {showIssues ? "Hide issue options ▲" : "Report an issue (blanket / not found / full) ▾"}
+                  {showIssues
+                    ? isHi
+                      ? "विकल्प छुपाएँ ▲"
+                      : "Hide issue options ▲"
+                    : isHi
+                    ? "समस्या रिपोर्ट करें (कंबल / नहीं मिले / फुल) ▾"
+                    : "Report an issue (blanket / not found / full) ▾"}
                 </button>
 
                 {showIssues && (
@@ -617,7 +661,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
                           className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold hover:border-amber-500"
                         >
                           <PackageCheck className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                          Gave Blanket Only
+                          {isHi ? "केवल कंबल दिया" : "Gave Blanket Only"}
                         </button>
                         <button
                           type="button"
@@ -626,7 +670,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
                           className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold hover:border-rose-500"
                         >
                           <UserX className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                          Person Not Found
+                          {isHi ? "व्यक्ति नहीं मिला" : "Person Not Found"}
                         </button>
                       </>
                     ) : (
@@ -638,7 +682,7 @@ export const DriverView: React.FC<DriverViewProps> = ({
                           className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-bold text-rose-700 sm:col-span-2 dark:text-rose-200"
                         >
                           <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                          Shelter Full — Re-route Van
+                          {isHi ? "शेल्टर फुल — वैन री-रूट करें" : "Shelter Full — Re-route Van"}
                         </button>
                       )
                     )}
@@ -658,7 +702,11 @@ export const DriverView: React.FC<DriverViewProps> = ({
             onClick={() => setShowQueue((v) => !v)}
             className="flex min-h-[44px] w-full items-center justify-between px-4 text-xs font-bold text-[var(--wr-ink-muted)]"
           >
-            <span>Upcoming stops ({remainingStops.length})</span>
+            <span>
+              {isHi
+                ? `आने वाले स्टॉप (${remainingStops.length})`
+                : `Upcoming stops (${remainingStops.length})`}
+            </span>
             {showQueue ? (
               <ChevronUp className="h-4 w-4" aria-hidden="true" />
             ) : (

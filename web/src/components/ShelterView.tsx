@@ -233,7 +233,8 @@ export const ShelterView: React.FC<ShelterViewProps> = ({
                 {prediction.mismatchPins > 0 && (
                   <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Tag mismatch: {prediction.mismatchPins} incoming medical/priority group(s).
+                    Tag mismatch: {prediction.mismatchPins} incoming medical/priority{" "}
+                    {prediction.mismatchPins === 1 ? "group" : "groups"}.
                   </p>
                 )}
               </div>

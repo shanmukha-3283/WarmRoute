@@ -121,10 +121,10 @@ export function computeFleetBriefing(
   let priorityAction = "Monitor live arrivals and keep vans on duty.";
 
   if (unserved > 0) {
-    headline = `${unserved} pin(s) awaiting beds or van capacity.`;
+    headline = `${unserved} ${unserved === 1 ? "pin" : "pins"} awaiting beds or van capacity.`;
     priorityAction = "Approve blanket relief or open overflow cots at the nearest shelter.";
   } else if (criticalCount > 0 && maxWaitMin >= 25) {
-    headline = `${criticalCount} critical pin(s); longest wait is ${formatWaitDuration(maxWaitMin)}.`;
+    headline = `${criticalCount} critical ${criticalCount === 1 ? "pin" : "pins"}; longest wait is ${formatWaitDuration(maxWaitMin)}.`;
     priorityAction = "Verify nearest van ETA or escalate via Coordinator Inbox.";
   } else if (forecast?.recommendedStaging && state.vehicles.some((v) => v.status === "IDLE")) {
     headline = `Idle capacity ready; highest cold-wave risk at ${forecast.recommendedStaging.name}.`;
@@ -203,7 +203,7 @@ export function computeShelterForecast(
   } else if (earliestFullEta !== null) {
     advisory = `Projected full in ~${earliestFullEta} min based on queued vans. Ready overflow cots.`;
   } else if (mismatchPins > 0) {
-    advisory = `${mismatchPins} incoming medical/priority pin(s) may need referral desk support.`;
+    advisory = `${mismatchPins} incoming medical/priority ${mismatchPins === 1 ? "pin" : "pins"} may need referral desk support.`;
   } else if (projectedFreeAfter <= 5) {
     advisory = "Buffer dropping under 5 beds — prepare standby bedding.";
   }
@@ -219,9 +219,26 @@ export function computeShelterForecast(
   };
 }
 
-export function computeStopPrepKit(pin: Pin | undefined): string[] {
-  if (!pin) return ["Verify headcount", "Check shelter availability"];
-  const items: string[] = [`Bring ${Math.max(1, pin.headcount)} blanket(s)`];
+export function computeStopPrepKit(
+  pin: Pin | undefined,
+  lang: "en" | "hi" = "en"
+): string[] {
+  if (!pin) {
+    return lang === "hi"
+      ? ["लोगों की संख्या जाँचें", "शेल्टर में बेड जाँचें"]
+      : ["Verify headcount", "Check shelter availability"];
+  }
+  const n = Math.max(1, pin.headcount);
+  if (lang === "hi") {
+    const items: string[] = [`${n} कंबल साथ रखें`];
+    if (pin.needs.includes("medical")) items.push("मेडिकल जाँच — बेहोश होने पर 112 पर कॉल करें");
+    if (pin.needs.includes("child")) items.push("बच्चे के लिए सुरक्षित सीट व फैमिली बेड");
+    if (pin.needs.includes("elderly")) items.push("बुज़ुर्ग की चढ़ने में मदद करें");
+    if (pin.needs.includes("food")) items.push("गर्म खाना / पानी का पैक");
+    if (pin.urgency === 3) items.push("उच्च प्राथमिकता — देरी न करें");
+    return items;
+  }
+  const items: string[] = [`Bring ${n} ${n === 1 ? "blanket" : "blankets"}`];
   if (pin.needs.includes("medical")) items.push("Medical check — call 112 if unresponsive");
   if (pin.needs.includes("child")) items.push("Child-safe seat & family bay");
   if (pin.needs.includes("elderly")) items.push("Assist boarding (mobility care)");
@@ -261,21 +278,21 @@ export function buildBilingualBrief(
   sheltersById: Map<string, Shelter>,
   lang: "en" | "hi"
 ): string {
-  if (!vehicle) return lang === "hi" ? "Koi van nahi mili." : "No vehicle selected.";
+  if (!vehicle) return lang === "hi" ? "कोई वैन नहीं चुनी गई।" : "No vehicle selected.";
   const stops = route?.stops ?? [];
   if (stops.length === 0) {
     return lang === "hi"
-      ? `${vehicle.name}: abhi koi stop nahi hai. Standby par rahein.`
+      ? `${vehicle.name}: अभी कोई स्टॉप नहीं है। स्टैंडबाय पर रहें।`
       : `${vehicle.name}: no stops queued right now. Hold on standby.`;
   }
   const first = stops[0];
   const locName =
     first.type === "pickup"
-      ? hotspotsById.get(first.hotspotId ?? "")?.name ?? first.hotspotId ?? "pickup point"
-      : sheltersById.get(first.shelterId ?? "")?.name ?? first.shelterId ?? "night shelter";
+      ? hotspotsById.get(first.hotspotId ?? "")?.name ?? first.hotspotId ?? (lang === "hi" ? "पिकअप स्थान" : "pickup point")
+      : sheltersById.get(first.shelterId ?? "")?.name ?? first.shelterId ?? (lang === "hi" ? "रैन बसेरा" : "night shelter");
   if (lang === "hi") {
-    const action = first.type === "pickup" ? "pickup" : "drop-off";
-    return `${vehicle.name}: kul ${stops.length} stops. Agla ${action} ${locName} par, kareeb ${first.etaMinutes} minute mein.`;
+    const action = first.type === "pickup" ? "पिकअप" : "ड्रॉप-ऑफ़";
+    return `${vehicle.name}: कुल ${stops.length} स्टॉप (${route?.totalMinutes ?? 0} मिनट)। अगला ${action}: ${locName}, लगभग ${first.etaMinutes} मिनट में।`;
   }
-  return `${vehicle.name}: ${stops.length} stops queued (${route?.totalMinutes ?? 0} min total). Next ${first.type} at ${locName} in ${first.etaMinutes} min.`;
+  return `${vehicle.name}: ${stops.length} ${stops.length === 1 ? "stop" : "stops"} queued (${route?.totalMinutes ?? 0} min total). Next ${first.type} at ${locName} in ${first.etaMinutes} min.`;
 }

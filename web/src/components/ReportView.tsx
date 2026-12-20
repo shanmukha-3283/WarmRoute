@@ -185,7 +185,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
         saveOfflineQueue(remaining);
         setQueuedCount(remaining.length);
         if (synced > 0) {
-          setSyncNote(`Synced ${synced} offline report(s) to WarmRoute Dispatch.`);
+          setSyncNote(`Synced ${synced} offline ${synced === 1 ? "report" : "reports"} to WarmRoute Dispatch.`);
           onPinCreated();
         }
       }
@@ -436,7 +436,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
         >
           <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
-            {syncNote ?? `${queuedCount} report(s) queued offline awaiting network sync.`}
+            {syncNote ?? `${queuedCount} ${queuedCount === 1 ? "report" : "reports"} queued offline awaiting network sync.`}
           </span>
         </div>
       )}
@@ -583,7 +583,8 @@ export const ReportView: React.FC<ReportViewProps> = ({
             <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-xs text-amber-800 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                <strong>Possible duplicate:</strong> {existingAtHotspot.length} active report(s) already at{" "}
+                <strong>Possible duplicate:</strong> {existingAtHotspot.length} active{" "}
+                {existingAtHotspot.length === 1 ? "report" : "reports"} already at{" "}
                 <strong>{selectedHotspot?.name}</strong> (
                 {existingAtHotspot.reduce((s, p) => s + p.headcount, 0)} people · {existingAtHotspot[0].status}). Only submit if this is a different group.
               </span>
@@ -623,9 +624,9 @@ export const ReportView: React.FC<ReportViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setVoiceLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
-                    className="min-h-[32px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2 text-[11px] font-bold"
+                    className="min-h-[32px] rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 text-[11px] font-bold"
                   >
-                    {voiceLang === "en-IN" ? "EN" : "HI"}
+                    {voiceLang === "en-IN" ? "EN" : "हिंदी"}
                   </button>
                   <button
                     type="button"

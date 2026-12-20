@@ -401,7 +401,7 @@ export const MapView: React.FC<MapViewProps> = React.memo(
                       </p>
                     )}
                     <p className="text-[11px] text-[var(--wr-ink-muted)]">
-                      {zone.activePins} active pin(s) now
+                      {zone.activePins} active {zone.activePins === 1 ? "pin" : "pins"} now
                     </p>
                   </div>
                 </Popup>
