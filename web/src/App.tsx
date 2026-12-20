@@ -111,6 +111,10 @@ export const App: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [changedVehicles, setChangedVehicles] = useState<Set<string>>(new Set());
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [reoptimizingSince, setReoptimizingSince] = useState<number | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
   const [focusTarget, setFocusTarget] = useState<{
     lat: number;
     lng: number;
@@ -119,6 +123,22 @@ export const App: React.FC = () => {
 
   const versionRef = useRef<number | null>(null);
   const prevRoutesSigRef = useRef<Record<string, string>>({});
+  const reoptRef = useRef<number | null>(null);
+
+  const markReoptimizing = useCallback(() => {
+    const cur = versionRef.current ?? 0;
+    reoptRef.current = cur;
+    setReoptimizingSince(cur);
+  }, []);
+
+  useEffect(() => {
+    if (reoptimizingSince === null) return;
+    const t = window.setTimeout(() => {
+      reoptRef.current = null;
+      setReoptimizingSince(null);
+    }, 10000);
+    return () => window.clearTimeout(t);
+  }, [reoptimizingSince]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -187,6 +207,10 @@ export const App: React.FC = () => {
       }
       prevRoutesSigRef.current = nextSig;
       versionRef.current = res.planVersion;
+      if (reoptRef.current !== null && res.planVersion > reoptRef.current) {
+        reoptRef.current = null;
+        setReoptimizingSince(null);
+      }
       setState(res);
 
       if (changed.size > 0) {
@@ -206,17 +230,62 @@ export const App: React.FC = () => {
     return () => window.clearInterval(id);
   }, [pollOnce]);
 
+  useEffect(() => {
+    const paramWs =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("ws")
+        : null;
+    const wsUrl = (paramWs || import.meta.env.VITE_WS_URL || "").trim();
+    if (!wsUrl) return;
+
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retryTimer: number | null = null;
+
+    const connect = () => {
+      if (closed) return;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onopen = () => setWsConnected(true);
+        ws.onmessage = () => {
+          void pollOnce(true);
+        };
+        ws.onerror = () => {
+          ws?.close();
+        };
+        ws.onclose = () => {
+          setWsConnected(false);
+          if (!closed) {
+            retryTimer = window.setTimeout(connect, 4000);
+          }
+        };
+      } catch {
+        setWsConnected(false);
+      }
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      ws?.close();
+    };
+  }, [pollOnce]);
+
   const handleSimAction = async (
     kind: "surge" | "replay" | "reset" | "cancel",
     fn: () => Promise<unknown>
   ) => {
     setBusyAction(kind);
     setErrorMsg(null);
+    markReoptimizing();
     try {
       await fn();
       await pollOnce(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Request failed.");
+      reoptRef.current = null;
+      setReoptimizingSince(null);
     } finally {
       setBusyAction(null);
     }
@@ -249,11 +318,21 @@ export const App: React.FC = () => {
                 online ? "bg-emerald-500" : "bg-rose-500"
               }`}
             />
-            {online ? "Live" : "Offline"} ·{" "}
+            {online ? (wsConnected ? "WS Live" : "Live") : "Offline"} ·{" "}
             <span className="font-mono-num font-semibold text-[var(--wr-ink)]">
               v{state.planVersion}
             </span>
           </span>
+
+          {reoptimizingSince !== null && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#0284C7]/40 bg-[#0284C7]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#0284C7] dark:text-[#38BDF8]"
+            >
+              <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+              Re-optimizing routes…
+            </span>
+          )}
 
           {coldTemp !== undefined && (
             <span
@@ -430,36 +509,63 @@ export const App: React.FC = () => {
               recommendedStaging={forecast?.recommendedStaging ?? null}
               weather={weather}
               forecast={forecast}
+              selectedVehicleId={selectedVehicleId}
+              onSelectVehicle={setSelectedVehicleId}
             />
-            <div className="lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-[450] lg:w-[404px]">
-              <CommandPanel
-                state={state}
-                hotspotsById={hotspotsById}
-                weather={weather}
-                forecast={forecast}
-                busyAction={busyAction}
-                onSurge={() => void handleSimAction("surge", () => triggerSurge(6))}
-                onReplay={() =>
-                  void handleSimAction("replay", () =>
-                    triggerReplay("delhi-coldwave-01")
-                  )
-                }
-                onReset={() => void handleSimAction("reset", () => triggerReset())}
-                onFocusPin={(lat, lng) =>
-                  setFocusTarget((prev) => ({
-                    lat,
-                    lng,
-                    seq: (prev?.seq ?? 0) + 1,
-                  }))
-                }
-                onCancelPin={(pinId) =>
-                  void handleSimAction("cancel", () =>
-                    updatePinStatus(pinId, "CANCELLED")
-                  )
-                }
-                onRefreshState={() => void pollOnce(true)}
-              />
-            </div>
+            {railCollapsed ? (
+              <button
+                type="button"
+                onClick={() => setRailCollapsed(false)}
+                className="hidden lg:flex lg:absolute lg:top-3 lg:right-3 lg:z-[450] items-center gap-1.5 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--wr-ink)] shadow-lg backdrop-blur-md hover:border-[#0284C7]"
+              >
+                Show Control Rail (
+                {
+                  state.pins.filter(
+                    (p) =>
+                      p.status === "OPEN" ||
+                      p.status === "ASSIGNED" ||
+                      p.status === "PICKED_UP"
+                  ).length
+                }{" "}
+                active)
+              </button>
+            ) : (
+              <div className="lg:absolute lg:top-3 lg:right-3 lg:bottom-3 lg:z-[450] lg:w-[404px]">
+                <CommandPanel
+                  state={state}
+                  hotspotsById={hotspotsById}
+                  weather={weather}
+                  forecast={forecast}
+                  busyAction={busyAction}
+                  selectedVehicleId={selectedVehicleId}
+                  onSelectVehicle={setSelectedVehicleId}
+                  onCollapseRail={() => setRailCollapsed(true)}
+                  onSurge={() => void handleSimAction("surge", () => triggerSurge(6))}
+                  onReplay={() =>
+                    void handleSimAction("replay", () =>
+                      triggerReplay("delhi-coldwave-01")
+                    )
+                  }
+                  onReset={() => void handleSimAction("reset", () => triggerReset())}
+                  onFocusPin={(lat, lng) =>
+                    setFocusTarget((prev) => ({
+                      lat,
+                      lng,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }))
+                  }
+                  onCancelPin={(pinId) =>
+                    void handleSimAction("cancel", () =>
+                      updatePinStatus(pinId, "CANCELLED")
+                    )
+                  }
+                  onRefreshState={() => {
+                    markReoptimizing();
+                    void pollOnce(true);
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -470,7 +576,10 @@ export const App: React.FC = () => {
             theme={theme}
             weather={weather}
             online={online}
-            onPinCreated={() => void pollOnce(true)}
+            onPinCreated={() => {
+              markReoptimizing();
+              void pollOnce(true);
+            }}
           />
         )}
 
@@ -483,7 +592,10 @@ export const App: React.FC = () => {
             forecast={forecast}
             initialVehicleId={initialVanId}
             locked={isLockedMode}
-            onActionComplete={() => void pollOnce(true)}
+            onActionComplete={() => {
+              markReoptimizing();
+              void pollOnce(true);
+            }}
           />
         )}
 
@@ -492,7 +604,10 @@ export const App: React.FC = () => {
             state={state}
             initialShelterId={initialShelterId}
             locked={isLockedMode}
-            onActionComplete={() => void pollOnce(true)}
+            onActionComplete={() => {
+              markReoptimizing();
+              void pollOnce(true);
+            }}
           />
         )}
 

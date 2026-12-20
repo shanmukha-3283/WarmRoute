@@ -30,6 +30,9 @@ interface CommandPanelProps {
   weather: DelhiWeather | null;
   forecast: ForecastResponse | null;
   busyAction: string | null;
+  selectedVehicleId?: string | null;
+  onSelectVehicle?: (id: string | null) => void;
+  onCollapseRail?: () => void;
   onSurge: () => void;
   onReplay: () => void;
   onReset: () => void;
@@ -54,6 +57,9 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
   weather,
   forecast,
   busyAction,
+  selectedVehicleId = null,
+  onSelectVehicle,
+  onCollapseRail,
   onSurge,
   onReplay,
   onReset,
@@ -169,50 +175,81 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
               </span>
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowDemo((v) => !v)}
-            className="flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 text-[11px] font-semibold text-[var(--wr-ink-muted)] hover:border-[#0284C7] hover:text-[var(--wr-ink)]"
-          >
-            Demo
-            {showDemo ? (
-              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowDemo((v) => !v)}
+              className="flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-2.5 text-[11px] font-semibold text-[var(--wr-ink-muted)] hover:border-[#0284C7] hover:text-[var(--wr-ink)]"
+            >
+              Demo
+              {showDemo ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            {onCollapseRail && (
+              <button
+                type="button"
+                title="Collapse Control Rail"
+                aria-label="Collapse Control Rail"
+                onClick={onCollapseRail}
+                className="hidden lg:flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] text-[var(--wr-ink-muted)] hover:border-[#0284C7] hover:text-[var(--wr-ink)]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             )}
-          </button>
+          </div>
         </div>
 
         {showDemo && (
-          <div className="mt-2.5 grid grid-cols-[1.2fr_1fr_auto] gap-2 border-t border-[var(--wr-border)] pt-2.5">
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={onSurge}
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#0284C7] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0369A1] disabled:opacity-50"
-            >
-              <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {busyAction === "surge" ? "Surging…" : "Surge +6"}
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={onReplay}
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold text-[var(--wr-ink)] transition-colors hover:border-[#0284C7]/50 disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {busyAction === "replay" ? "Loading…" : "Replay"}
-            </button>
-            <button
-              type="button"
-              aria-label="Reset simulation"
-              disabled={busyAction !== null}
-              onClick={onReset}
-              className="flex min-h-[38px] items-center justify-center gap-1 rounded-lg border border-[var(--wr-border)] bg-transparent px-3 text-xs font-medium text-[var(--wr-ink-muted)] transition-colors hover:border-rose-500/40 hover:text-rose-600 disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {busyAction === "reset" ? "…" : "Reset"}
-            </button>
+          <div className="mt-2.5 space-y-2 border-t border-[var(--wr-border)] pt-2.5">
+            <div className="grid grid-cols-[1.2fr_1fr_auto] gap-2">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={onSurge}
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#0284C7] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#0369A1] disabled:opacity-50"
+              >
+                <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {busyAction === "surge" ? "Surging…" : "Surge +6"}
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={onReplay}
+                className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-[var(--wr-border)] bg-[var(--wr-surface-muted)] px-3 text-xs font-semibold text-[var(--wr-ink)] transition-colors hover:border-[#0284C7]/50 disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {busyAction === "replay" ? "Loading…" : "Replay"}
+              </button>
+              <button
+                type="button"
+                aria-label="Reset simulation"
+                disabled={busyAction !== null}
+                onClick={onReset}
+                className="flex min-h-[38px] items-center justify-center gap-1 rounded-lg border border-[var(--wr-border)] bg-transparent px-3 text-xs font-medium text-[var(--wr-ink-muted)] transition-colors hover:border-rose-500/40 hover:text-rose-600 disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {busyAction === "reset" ? "…" : "Reset"}
+              </button>
+            </div>
+            <div className="rounded-lg border border-[#0284C7]/25 bg-[#0284C7]/6 px-2.5 py-2 text-[11px] leading-snug">
+              <p className="font-display font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                30s Judge Walkthrough
+              </p>
+              <ol className="mt-1 list-inside list-decimal space-y-0.5 text-[var(--wr-ink-muted)]">
+                <li>
+                  Open <span className="font-semibold text-[var(--wr-ink)]">Report</span> &amp; parse Hinglish
+                </li>
+                <li>
+                  Open <span className="font-semibold text-[var(--wr-ink)]">Shelter</span> → Mark Full → watch re-route
+                </li>
+                <li>
+                  Run <span className="font-semibold text-[var(--wr-ink)]">Ask Dispatch AI</span> &amp; check <span className="font-semibold text-[var(--wr-ink)]">HQ / AWS</span>
+                </li>
+              </ol>
+            </div>
           </div>
         )}
       </div>
@@ -555,15 +592,23 @@ export const CommandPanel: React.FC<CommandPanelProps> = ({
                 {vehicles.map((v) => {
                   const r = plan.routes.find((rt) => rt.vehicleId === v.id);
                   const stopsCount = r?.stops.length ?? 0;
+                  const isSelected = selectedVehicleId === v.id;
                   return (
                     <li
                       key={v.id}
-                      className="flex items-center justify-between rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] px-3 py-2.5 text-xs"
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs transition-colors ${
+                        isSelected
+                          ? "border-[#0284C7] bg-[#0284C7]/10"
+                          : "border-[var(--wr-border)] bg-[var(--wr-surface-solid)]"
+                      }`}
                     >
                       <div>
                         <button
                           type="button"
-                          onClick={() => onFocusPin(v.lat, v.lng)}
+                          onClick={() => {
+                            onSelectVehicle?.(isSelected ? null : v.id);
+                            onFocusPin(v.lat, v.lng);
+                          }}
                           className="font-semibold hover:text-[#0284C7] dark:hover:text-[#38BDF8]"
                         >
                           {v.name}{" "}
