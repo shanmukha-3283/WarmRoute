@@ -21,14 +21,28 @@ ENABLE_SIM = os.environ.get("ENABLE_SIM", "false").lower() == "true"
 
 _LOCAL_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
-_dynamodb = boto3.resource("dynamodb")
-_s3 = boto3.client("s3")
+_dynamodb = None
+_s3 = None
 _static_cache: dict[str, Any] = {}
+
+
+def _get_dynamodb():
+    global _dynamodb
+    if _dynamodb is None:
+        _dynamodb = boto3.resource("dynamodb")
+    return _dynamodb
+
+
+def _get_s3():
+    global _s3
+    if _s3 is None:
+        _s3 = boto3.client("s3")
+    return _s3
 
 
 def get_table():
     """Return the DynamoDB Table resource for the configured table name."""
-    return _dynamodb.Table(TABLE_NAME)
+    return _get_dynamodb().Table(TABLE_NAME)
 
 
 def city_pk(city_id: str | None = None) -> str:
@@ -132,12 +146,13 @@ def load_static_json(filename: str) -> Any:
 
     if DATA_BUCKET:
         key = f"data/{filename}"
+        s3 = _get_s3()
         try:
-            obj = _s3.get_object(Bucket=DATA_BUCKET, Key=key)
+            obj = s3.get_object(Bucket=DATA_BUCKET, Key=key)
             data = json.loads(obj["Body"].read().decode("utf-8"))
             _static_cache[cache_key] = data
             return data
-        except _s3.exceptions.NoSuchKey:
+        except s3.exceptions.NoSuchKey:
             pass
 
     local_path = _LOCAL_DATA_DIR / filename

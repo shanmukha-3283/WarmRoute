@@ -39,8 +39,9 @@ def main() -> int:
 
         if card["status"] == "fallback":
             fallback_count += 1
-            continue
-        if card["status"] == "needs_clarification":
+        if card["status"] == "needs_clarification" or (
+            card["status"] == "fallback" and card.get("report", {}).get("clarifying_question")
+        ):
             clarify_count += 1
 
         rep = card.get("report", {})

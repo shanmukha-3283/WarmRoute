@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import {
   CircleMarker,
@@ -31,6 +31,8 @@ interface MapViewProps {
   recommendedStaging?: ForecastZone | null;
   weather?: DelhiWeather | null;
   forecast?: ForecastResponse | null;
+  selectedVehicleId?: string | null;
+  onSelectVehicle?: (id: string | null) => void;
 }
 
 const DELHI_CENTER: [number, number] = [28.6358, 77.2245];
@@ -140,35 +142,54 @@ function createShelterIcon(
 function createVehicleIcon(
   vehicle: Vehicle,
   theme: "light" | "dark",
-  selected: boolean
+  selected: boolean,
+  isMoving: boolean
 ): L.DivIcon {
   const palette = theme === "light" ? ROUTE_COLORS_LIGHT : ROUTE_COLORS_DARK;
   const color =
     vehicle.status === "OFFLINE" ? "#64748B" : palette[vehicle.id] ?? "#0284C7";
   const bg = selected ? color : theme === "light" ? "#FFFFFF" : "#0F1A2D";
   const ink = selected ? "#FFFFFF" : theme === "light" ? "#0F172A" : "#F8FAFC";
-  const dot =
-    vehicle.status === "EN_ROUTE"
-      ? selected
-        ? "#FFFFFF"
-        : "#059669"
-      : vehicle.status === "IDLE"
-      ? selected
-        ? "#FFFFFF"
-        : color
-      : "#64748B";
+  const active = vehicle.status !== "OFFLINE" && (vehicle.status === "EN_ROUTE" || isMoving);
+  const pulseRing = active
+    ? `<span class="wr-pin-pulse" style="position:absolute;inset:-4px;border-radius:12px;border:2px solid ${color};opacity:0.55;pointer-events:none;"></span>`
+    : "";
+  const vanSvg = `<svg width="16" height="12" viewBox="0 0 20 14" fill="none" aria-hidden="true" style="flex-shrink:0;">
+    <path d="M1.5 3.5C1.5 2.4 2.4 1.5 3.5 1.5H12.8C13.6 1.5 14.3 1.9 14.7 2.5L17.6 6.2C18.2 6.7 18.5 7.4 18.5 8.2V10.5C18.5 11.1 18.1 11.5 17.5 11.5H16.4" stroke="${selected ? "#FFFFFF" : color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1.5 3.5V10.5C1.5 11.1 1.9 11.5 2.5 11.5H4.2" stroke="${selected ? "#FFFFFF" : color}" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M7.8 11.5H12.2" stroke="${selected ? "#FFFFFF" : color}" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="6" cy="11.5" r="1.7" fill="${selected ? "#FFFFFF" : color}"/>
+    <circle cx="14.4" cy="11.5" r="1.7" fill="${selected ? "#FFFFFF" : color}"/>
+    <rect x="8" y="0.2" width="3.2" height="1.5" rx="0.7" fill="${active ? "#059669" : color}"/>
+  </svg>`;
   const html = `
-    <div style="display:inline-flex;align-items:center;gap:5px;background:${bg};border:2px solid ${color};color:${ink};border-radius:8px;padding:2px 7px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(15,23,42,0.24);">
-      <span style="width:6px;height:6px;border-radius:9999px;background:${dot};display:inline-block;"></span>
-      ${vehicle.id}
+    <div style="position:relative;display:inline-flex;align-items:center;gap:5px;background:${bg};border:2px solid ${color};color:${ink};border-radius:10px;padding:3px 7px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(15,23,42,0.28);transition:transform 0.25s ease;">
+      ${pulseRing}
+      ${vanSvg}
+      <span>${vehicle.id}</span>
     </div>
   `;
   return L.divIcon({
     html,
     className: "wr-vehicle-marker",
-    iconSize: [48, 22],
-    iconAnchor: [24, 11],
+    iconSize: [60, 26],
+    iconAnchor: [30, 13],
   });
+}
+
+function interpolateAlongPath(
+  points: [number, number][],
+  progress: number
+): [number, number] {
+  if (points.length === 0) return [28.6358, 77.2245];
+  if (points.length === 1) return points[0];
+  const segCount = points.length - 1;
+  const scaled = (progress % 1) * segCount;
+  const idx = Math.min(segCount - 1, Math.floor(scaled));
+  const frac = scaled - idx;
+  const [lat1, lng1] = points[idx];
+  const [lat2, lng2] = points[idx + 1];
+  return [lat1 + (lat2 - lat1) * frac, lng1 + (lng2 - lng1) * frac];
 }
 
 export const MapView: React.FC<MapViewProps> = React.memo(
@@ -182,10 +203,62 @@ export const MapView: React.FC<MapViewProps> = React.memo(
     recommendedStaging = null,
     weather = null,
     forecast = null,
+    selectedVehicleId: controlledVehId,
+    onSelectVehicle,
   }) => {
     const [showRoutes, setShowRoutes] = useState(true);
     const [showHotZones, setShowHotZones] = useState(true);
-    const [selectedVehId, setSelectedVehId] = useState<string | null>(null);
+    const [livePatrols, setLivePatrols] = useState<boolean>(() => {
+      if (typeof window === "undefined") return false;
+      return new URLSearchParams(window.location.search).get("demo") === "1";
+    });
+    const [patrolTick, setPatrolTick] = useState(0);
+    const [internalVehId, setInternalVehId] = useState<string | null>(null);
+    const selectedVehId =
+      controlledVehId !== undefined ? controlledVehId : internalVehId;
+    const setSelectedVehId = (next: string | null) => {
+      if (onSelectVehicle) {
+        onSelectVehicle(next);
+      } else {
+        setInternalVehId(next);
+      }
+    };
+    const [replanToast, setReplanToast] = useState<{
+      version: number;
+      changed: string[];
+      unserved: number;
+      solveMs: number;
+    } | null>(null);
+    const prevPlanVersionRef = useRef<number>(0);
+
+    useEffect(() => {
+      if (!livePatrols) return;
+      const id = window.setInterval(() => {
+        setPatrolTick((t) => (t + 1) % 10000);
+      }, 900);
+      return () => window.clearInterval(id);
+    }, [livePatrols]);
+
+    useEffect(() => {
+      const prev = prevPlanVersionRef.current;
+      if (prev > 0 && state.planVersion > prev) {
+        setReplanToast({
+          version: state.planVersion,
+          changed: Array.from(changedVehicleIds),
+          unserved: state.plan.metrics.unservedCount,
+          solveMs: state.plan.metrics.solveMs,
+        });
+        const timer = window.setTimeout(() => setReplanToast(null), 6000);
+        prevPlanVersionRef.current = state.planVersion;
+        return () => window.clearTimeout(timer);
+      }
+      prevPlanVersionRef.current = state.planVersion;
+    }, [
+      state.planVersion,
+      state.plan.metrics.unservedCount,
+      state.plan.metrics.solveMs,
+      changedVehicleIds,
+    ]);
 
     const sheltersById = useMemo(() => {
       const m = new Map<string, Shelter>();
@@ -442,36 +515,106 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             );
           })}
 
-          {state.vehicles.map((veh) => (
-            <Marker
-              key={veh.id}
-              position={[veh.lat, veh.lng]}
-              icon={createVehicleIcon(veh, theme, selectedVehId === veh.id)}
-              zIndexOffset={500}
-              eventHandlers={{
-                click: () =>
-                  setSelectedVehId((cur) => (cur === veh.id ? null : veh.id)),
-              }}
-            >
-              <Popup>
-                <div className="space-y-1 text-xs text-[var(--wr-ink)]">
-                  <p className="font-display font-semibold">
-                    {veh.name} ({veh.id})
-                  </p>
-                  <p className="text-[var(--wr-ink-muted)]">
-                    {veh.status} · Cap {veh.capacity} · Onboard {veh.onboard.length}
-                  </p>
-                  <a
-                    href={`?tab=driver&van=${veh.id}&lock=1`}
-                    className="inline-block font-semibold text-[#0284C7] hover:underline dark:text-[#38BDF8]"
-                  >
-                    Open Driver View →
-                  </a>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
+          {state.vehicles.map((veh, vIdx) => {
+            const activeLine = routeLines.find((r) => r.vehicleId === veh.id);
+            const isMoving =
+              livePatrols &&
+              veh.status !== "OFFLINE" &&
+              Boolean(activeLine && activeLine.points.length > 1);
+            const pos: [number, number] = isMoving && activeLine
+              ? interpolateAlongPath(
+                  activeLine.points,
+                  ((patrolTick * 0.04 + vIdx * 0.17) % 1)
+                )
+              : [veh.lat, veh.lng];
+
+            return (
+              <Marker
+                key={veh.id}
+                position={pos}
+                icon={createVehicleIcon(veh, theme, selectedVehId === veh.id, isMoving)}
+                zIndexOffset={500}
+                eventHandlers={{
+                  click: () =>
+                    setSelectedVehId(selectedVehId === veh.id ? null : veh.id),
+                }}
+              >
+                <Popup>
+                  <div className="space-y-1 text-xs text-[var(--wr-ink)]">
+                    <p className="font-display font-semibold">
+                      {veh.name} ({veh.id})
+                    </p>
+                    <p className="text-[var(--wr-ink-muted)]">
+                      {isMoving ? "EN_ROUTE (Live)" : veh.status} · Cap {veh.capacity} · Onboard {veh.onboard.length}
+                    </p>
+                    <a
+                      href={`?tab=driver&van=${veh.id}&lock=1`}
+                      className="inline-block font-semibold text-[#0284C7] hover:underline dark:text-[#38BDF8]"
+                    >
+                      Open Driver View →
+                    </a>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+
+          {selectedVehId &&
+            (() => {
+              const selRoute = state.plan.routes.find(
+                (r) => r.vehicleId === selectedVehId
+              );
+              if (!selRoute) return null;
+              const badgeColor = routeColors[selectedVehId] ?? "#0284C7";
+              return selRoute.stops.map((stop, idx) => {
+                let pt: [number, number] | null = null;
+                if (stop.type === "pickup" && stop.hotspotId) {
+                  const hs = hotspotsById.get(stop.hotspotId);
+                  if (hs) pt = [hs.lat, hs.lng];
+                } else if (stop.type === "dropoff" && stop.shelterId) {
+                  const sh = sheltersById.get(stop.shelterId);
+                  if (sh) pt = [sh.lat, sh.lng];
+                }
+                if (!pt) return null;
+                const icon = L.divIcon({
+                  html: `<div style="width:20px;height:20px;border-radius:9999px;background:${badgeColor};color:#FFFFFF;border:2px solid #FFFFFF;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;box-shadow:0 2px 6px rgba(15,23,42,0.35);">${idx + 1}</div>`,
+                  className: "wr-stop-badge",
+                  iconSize: [20, 20],
+                  iconAnchor: [10, 10],
+                });
+                return (
+                  <Marker
+                    key={`stop-badge-${selectedVehId}-${idx}`}
+                    position={pt}
+                    icon={icon}
+                    zIndexOffset={600}
+                    interactive={false}
+                  />
+                );
+              });
+            })()}
         </MapContainer>
+
+        {replanToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto absolute top-3 left-1/2 z-[400] flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-[#0284C7]/45 bg-[var(--wr-surface)] px-3.5 py-2 text-xs shadow-lg backdrop-blur-md"
+          >
+            <span className="h-2 w-2 shrink-0 animate-ping rounded-full bg-[#0284C7]" />
+            <div>
+              <p className="font-display font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                Plan v{replanToast.version} Re-routed
+              </p>
+              <p className="font-mono-num text-[11px] text-[var(--wr-ink-muted)]">
+                {replanToast.changed.length > 0
+                  ? `${replanToast.changed.join(", ")} updated`
+                  : "Routes stabilized"}{" "}
+                · {replanToast.unserved} unserved · {replanToast.solveMs}ms
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Floating Map Legend + Layer Toggles */}
         <div
@@ -513,6 +656,17 @@ export const MapView: React.FC<MapViewProps> = React.memo(
             }`}
           >
             Routes
+          </button>
+          <button
+            type="button"
+            onClick={() => setLivePatrols((v) => !v)}
+            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+              livePatrols
+                ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                : "border-[var(--wr-border)] text-[var(--wr-ink-muted)]"
+            }`}
+          >
+            {livePatrols ? "Live Vans ●" : "Live Vans"}
           </button>
           <button
             type="button"
