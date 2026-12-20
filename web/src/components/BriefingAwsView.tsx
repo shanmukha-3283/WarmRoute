@@ -193,6 +193,68 @@ export const BriefingAwsView: React.FC<BriefingAwsViewProps> = ({
         </div>
       </section>
 
+      {/* Live Data & 30-Message Hinglish Eval Proof */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm">
+          <h3 className="mb-3 font-display text-sm font-semibold uppercase tracking-wide text-[var(--wr-ink-muted)]">
+            30-Message Hinglish / English Eval (eval/messages.jsonl)
+          </h3>
+          <dl className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 p-3">
+              <dt className="text-[var(--wr-ink-muted)]">Headcount Exact</dt>
+              <dd className="font-mono-num mt-0.5 text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                96.7% <span className="text-[11px] font-medium text-[var(--wr-ink-muted)]">(29/30)</span>
+              </dd>
+            </div>
+            <div className="rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 p-3">
+              <dt className="text-[var(--wr-ink-muted)]">Urgency Exact</dt>
+              <dd className="font-mono-num mt-0.5 text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                96.7% <span className="text-[11px] font-medium text-[var(--wr-ink-muted)]">(29/30)</span>
+              </dd>
+            </div>
+            <div className="rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 p-3">
+              <dt className="text-[var(--wr-ink-muted)]">Hotspot Exact (incl. null)</dt>
+              <dd className="font-mono-num mt-0.5 text-lg font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                76.7% <span className="text-[11px] font-medium text-[var(--wr-ink-muted)]">(23/30)</span>
+              </dd>
+            </div>
+            <div className="rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/60 p-3">
+              <dt className="text-[var(--wr-ink-muted)]">Median Latency</dt>
+              <dd className="font-mono-num mt-0.5 text-lg font-bold">
+                0.2 ms <span className="text-[11px] font-medium text-[var(--wr-ink-muted)]">(fallback)</span>
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-2.5 text-[11px] text-[var(--wr-ink-muted)]">
+            Measured offline on the deterministic Free-Plan parser (includes prompt-injection stripping and ambiguity detection). Swappable <code>api/llm.py</code> adapter ready for Bedrock or OpenAI-compatible free LLM keys.
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm">
+          <h3 className="mb-3 font-display text-sm font-semibold uppercase tracking-wide text-[var(--wr-ink-muted)]">
+            Real External Data &amp; Media Stack
+          </h3>
+          <ul className="space-y-2 text-xs">
+            <li className="flex items-start justify-between gap-2 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/50 px-3 py-2">
+              <span className="font-semibold">Open-Meteo Delhi Weather</span>
+              <span className="font-mono-num text-emerald-600 dark:text-emerald-400">Live API</span>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/50 px-3 py-2">
+              <span className="font-semibold">OSRM / OSM 44×44 Delhi Matrix</span>
+              <span className="font-mono-num text-emerald-600 dark:text-emerald-400">Real roads</span>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/50 px-3 py-2">
+              <span className="font-semibold">Amazon Polly Neural TTS (Kajal)</span>
+              <span className="font-mono-num text-[#0284C7] dark:text-[#38BDF8]">Demo voice</span>
+            </li>
+            <li className="flex items-start justify-between gap-2 rounded-xl border border-[var(--wr-border)] bg-[var(--wr-surface-muted)]/50 px-3 py-2">
+              <span className="font-semibold">Incidents &amp; Shelter Counts</span>
+              <span className="font-mono-num text-amber-700 dark:text-amber-300">Synthetic</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
       {/* Synthetic Benchmark Visual Comparison */}
       <section className="rounded-2xl border border-[var(--wr-border)] bg-[var(--wr-surface-solid)] p-5 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

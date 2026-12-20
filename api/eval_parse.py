@@ -39,8 +39,9 @@ def main() -> int:
 
         if card["status"] == "fallback":
             fallback_count += 1
-            continue
-        if card["status"] == "needs_clarification":
+            if card.get("report", {}).get("clarifying_question"):
+                clarify_count += 1
+        elif card["status"] == "needs_clarification":
             clarify_count += 1
 
         rep = card.get("report", {})
@@ -54,12 +55,14 @@ def main() -> int:
 
     total = len(rows)
     med_ms = statistics.median(latencies_ms) if latencies_ms else 0.0
+    mode = "deterministic fallback" if fallback_count == total else "mixed (Bedrock + fallback)"
+    print(f"Eval mode: {mode} (honest offline/Free-Plan run)")
     print("| Metric | Result |")
     print("|---|---|")
     print(f"| Total messages | {total} |")
     print(f"| Headcount exact match | {headcount_ok}/{total} ({headcount_ok / total:.1%}) |")
     print(f"| Urgency exact match | {urgency_ok}/{total} ({urgency_ok / total:.1%}) |")
-    print(f"| Hotspot top-1 match | {hotspot_ok}/{total} ({hotspot_ok / total:.1%}) |")
+    print(f"| Hotspot exact match (incl. null) | {hotspot_ok}/{total} ({hotspot_ok / total:.1%}) |")
     print(f"| Clarifying-question rate | {clarify_count}/{total} ({clarify_count / total:.1%}) |")
     print(f"| Fallback count | {fallback_count}/{total} |")
     print(f"| Median latency (ms) | {med_ms:.1f} |")
